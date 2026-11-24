@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
+from src.app.services.xe_service import DEFAULT_XE_URL
+
 
 @dataclass(frozen=True)
 class RuntimeConfig:
@@ -17,6 +19,7 @@ class RuntimeConfig:
     fallback_dias_anteriores: int
     log_filas_saltadas: bool
     auto_desde_ultima_fecha_db: bool
+    xe_url: str
 
 
 def _to_bool(raw: str | None, default: bool) -> bool:
@@ -107,6 +110,11 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
     fecha_inicial = None if usar_fecha_inicial_base_datos else _parse_date(fecha_inicial_raw)
     fecha_final = None if usar_fecha_final_ayer else _parse_date(fecha_final_raw)
 
+    xe_url = data.get("XE_URL", "").strip().strip('"').strip("'") or DEFAULT_XE_URL
+    faltan = [m for m in ("{base}", "{fecha}") if m not in xe_url]
+    if faltan:
+        raise ValueError(f"XE_URL debe incluir los marcadores {' y '.join(faltan)}")
+
     return RuntimeConfig(
         fecha_inicial=fecha_inicial,
         fecha_final=fecha_final,
@@ -118,4 +126,5 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
         fallback_dias_anteriores=fallback_dias_anteriores,
         log_filas_saltadas=log_filas_saltadas,
         auto_desde_ultima_fecha_db=_to_bool(data.get("AUTO_DESDE_ULTIMA_FECHA_DB"), True),
+        xe_url=xe_url,
     )

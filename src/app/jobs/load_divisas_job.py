@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+import logging
 from time import sleep
 
 from src.app.database.db import safe_execute_insert
-from src.app.services.xe_service import fetch_xe_rows, normalize_rate
-from src.app.utils.dates import iter_dates, now_local_iso
+from src.app.services.xe_service import DEFAULT_XE_URL, fetch_xe_rows, normalize_rate
+from src.app.utils.dates import iter_dates
 
 
 @dataclass(frozen=True)
@@ -16,6 +17,8 @@ class LoadStats:
     skipped_rows: int
     failed_days: int
 
+
+logger = logging.getLogger("divisas")
 
 INSERT_SQL = """
 INSERT INTO GJO_CCO.[dbo].[Divisas] (Fecha, Fuente, Simbolo, Divisa, Compra, Venta, Promedio)
@@ -46,6 +49,7 @@ def load_divisas_range(
     sleep_between_dates_seconds: float = 1.0,
     fallback_previous_days: int = 3,
     log_skipped_rows: bool = True,
+    xe_url_template: str = DEFAULT_XE_URL,
 ) -> LoadStats:
     cursor = conn.cursor()
     processed_days = 0
@@ -70,11 +74,13 @@ def load_divisas_range(
             lookup_str = lookup_date.strftime("%Y-%m-%d")
             for attempt in range(1, retries_per_day + 1):
                 try:
-                    print(
-                        f"[{now_local_iso()}] Descargando XE objetivo={day_str} "
+                    logger.info(
+                        f"Descargando XE objetivo={day_str} "
                         f"consulta={lookup_str} (base={base_currency}) intento {attempt}/{retries_per_day}"
                     )
-                    day_rows = fetch_xe_rows(lookup_date, from_currency=base_currency)
+                    day_rows = fetch_xe_rows(
+                        lookup_date, from_currency=base_currency, url_template=xe_url_template
+                    )
                     source_date_used = lookup_date
                     break
                 except Exception as exc:
@@ -87,12 +93,12 @@ def load_divisas_range(
 
         if day_rows is None:
             failed_days += 1
-            print(f"[{now_local_iso()}] [WARN] Sin datos para {day_str}: {last_error}")
+            logger.warning(f"Sin datos para {day_str}: {last_error}")
             continue
 
         if source_date_used and source_date_used != current_date:
-            print(
-                f"[{now_local_iso()}] [INFO] {day_str} sin cotización directa, "
+            logger.info(
+                f"[INFO] {day_str} sin cotización directa, "
                 f"se usa cotización disponible de {source_date_used.strftime('%Y-%m-%d')}"
             )
 
@@ -114,8 +120,8 @@ def load_divisas_range(
                 skipped_rows += 1
                 skipped_this_day += 1
                 if log_skipped_rows:
-                    print(
-                        f"[{now_local_iso()}] [SKIP] fecha_objetivo={day_str} "
+                    logger.info(
+                        f"[SKIP] fecha_objetivo={day_str} "
                         f"fila={idx} simbolo={symbol} divisa={row.name} "
                         f"units_per_base={row.units_per_base} base_per_unit={row.base_per_unit} "
                         f"motivo={skip_reason}"
@@ -141,8 +147,8 @@ def load_divisas_range(
                 inserted_this_day += 1
 
         conn.commit()
-        print(
-            f"[{now_local_iso()}] OK {day_str} -> "
+        logger.info(
+            f"OK {day_str} -> "
             f"insertadas_dia={inserted_this_day} saltadas_dia={skipped_this_day} "
             f"insertadas_total={inserted_rows} saltadas_total={skipped_rows}"
         )

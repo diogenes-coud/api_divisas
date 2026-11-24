@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import socket
 import subprocess
 from pathlib import Path
 
@@ -66,6 +67,7 @@ def _load_credentials_from_windows_store(project_folder: str) -> tuple[str | Non
             capture_output=True,
             text=True,
             check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except Exception:
         return None, None
@@ -79,6 +81,16 @@ def _load_credentials_from_windows_store(project_folder: str) -> tuple[str | Non
     return lines[0], lines[1]
 
 
+def _servidor_responde(server: str, timeout: float = 3.0) -> bool:
+    """Prueba si el puerto de SQL Server acepta conexiones TCP."""
+    host, _, port = server.partition(",")
+    try:
+        with socket.create_connection((host.strip(), int(port.strip() or 1433)), timeout=timeout):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
 def bootstrap_db_environment(base_dir: Path) -> None:
     project_folder = base_dir.name
     local_cfg = _parse_key_value_config(Path.home() / f".{project_folder}" / "config.txt")
@@ -88,8 +100,14 @@ def bootstrap_db_environment(base_dir: Path) -> None:
     if not os.getenv("DB_SERVER"):
         candidates = _parse_sqlserver_candidates(base_dir / "config.txt")
         if candidates:
-            os.environ["DB_SERVER"] = candidates[0][0]
-            os.environ["DB_REQUIRES_VPN"] = "true" if candidates[0][1] else "false"
+            # Se usa el primer servidor que responda; si ninguno responde,
+            # se deja el primero para que el error de conexión sea claro.
+            elegido = next(
+                (c for c in candidates if _servidor_responde(c[0])),
+                candidates[0],
+            )
+            os.environ["DB_SERVER"] = elegido[0]
+            os.environ["DB_REQUIRES_VPN"] = "true" if elegido[1] else "false"
         elif local_cfg.get("DB_SERVER"):
             os.environ["DB_SERVER"] = local_cfg["DB_SERVER"]
 

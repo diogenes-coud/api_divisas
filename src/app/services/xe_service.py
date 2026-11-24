@@ -10,6 +10,10 @@ from bs4 import BeautifulSoup
 
 getcontext().prec = 40
 
+# Plantilla de URL de la tabla diaria de XE. Se puede reemplazar con XE_URL
+# en config.txt. Marcadores: {base} (ARS/USD) y {fecha} (yyyy-mm-dd).
+DEFAULT_XE_URL = "https://www.xe.com/es/currencytables/?from={base}&date={fecha}#table-section"
+
 
 @dataclass(frozen=True)
 class XeRow:
@@ -44,10 +48,15 @@ def normalize_rate(raw: str) -> str:
     return plain[:27] if len(plain) > 27 else plain
 
 
-def fetch_xe_rows(target_date: date, from_currency: str = "ARS", timeout: int = 30) -> list[XeRow]:
+def fetch_xe_rows(
+    target_date: date,
+    from_currency: str = "ARS",
+    timeout: int = 30,
+    url_template: str = DEFAULT_XE_URL,
+) -> list[XeRow]:
     date_str = target_date.strftime("%Y-%m-%d")
     base = from_currency.upper()
-    url = f"https://www.xe.com/es/currencytables/?from={base}&date={date_str}#table-section"
+    url = url_template.replace("{base}", base).replace("{fecha}", date_str)
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/126.0 Safari/537.36"

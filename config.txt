@@ -11,6 +11,10 @@ FALLBACK_DIAS_ANTERIORES=30
 LOG_FILAS_SALTADAS=true
 AUTO_DESDE_ULTIMA_FECHA_DB=true
 
+# URL de la tabla diaria de XE. Marcadores: {base} (ARS/USD) y {fecha} (yyyy-mm-dd).
+# Si se borra esta línea se usa el mismo valor por defecto del código.
+XE_URL=https://www.xe.com/es/currencytables/?from={base}&date={fecha}#table-section
+
 # Servidores candidatos (se usa el primero disponible)
 sqlserver: "CCODB-BI.ond.com.ar", true
 sqlserver: "159.138.115.230", false

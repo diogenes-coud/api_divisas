@@ -50,6 +50,7 @@ El proceso usa `config.txt` (en raíz del proyecto) con estas claves:
 - `FALLBACK_DIAS_ANTERIORES` (default `3`)
 - `LOG_FILAS_SALTADAS` (default `true`)
 - `AUTO_DESDE_ULTIMA_FECHA_DB` (default `true`)
+- `XE_URL` (plantilla de URL de la tabla de XE, con `{base}` y `{fecha}`; si falta se usa la de XE en español)
 
 Si `FECHA_INICIAL=base_datos` y `AUTO_DESDE_ULTIMA_FECHA_DB=true`, se calcula automáticamente con:
 
