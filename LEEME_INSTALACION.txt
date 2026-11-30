@@ -1,0 +1,38 @@
+﻿API_DIVISAS - INSTALACIÓN EN OTRA PC (PORTABLE)
+===============================================
+
+Carga las cotizaciones de xe.com en GJO_CCO.dbo.Divisas (SQL Server).
+
+No hay que instalar nada: Python, las librerías y el driver de SQL Server vienen
+dentro de la carpeta (python\). No hacen falta permisos de administrador.
+
+Lo único que necesita la PC:
+  - Windows 10/11 de 64 bits.
+  - Acceso a internet (xe.com).
+  - Acceso de red al SQL Server, de una de estas dos formas (se prueban en este orden):
+      1. Directo, sin VPN: 159.138.115.230
+      2. Por VPN: CCODB-BI.ond.com.ar
+    Se usa el primero que responda (config.txt, líneas "sqlserver:").
+
+Pasos:
+  1. Descomprimir el .zip en una ruta CORTA (por ejemplo C:\api_divisas): Windows no
+     admite rutas de más de 260 caracteres y la carpeta python\ tiene rutas largas.
+     Evitar carpetas sincronizadas (OneDrive) o de red.
+  2. Ejecutar P2_configurar.bat: pide el usuario y la clave de SQL Server, los
+     guarda cifrados en credenciales\ (solo sirven para ese usuario de Windows en
+     esa PC) y prueba la conexión.
+  3. Ejecutar "P6_tarea_programada.bat registrar" para la carga automática
+     (cada hora de 02:03 a 06:03 y de 18:03 a 23:03). Ver el estado con
+     P6_tarea_programada.bat. La tarea corre con la sesión de Windows iniciada.
+
+Uso manual:
+  - P3_ejecutar.bat                        carga desde la última fecha hasta ayer
+  - P3_ejecutar.bat 01/11/2026 10/11/2026  carga un rango (dd/mm/aaaa)
+  - P4_abrir_consola.bat                   consola con el Python portable
+
+Notas:
+  - No borrar ni mover la carpeta python\: es el Python del proyecto.
+  - Si se mueve la carpeta api_divisas a otra ubicación, volver a ejecutar
+    "P6_tarea_programada.bat registrar" (la tarea guarda la ruta).
+  - Los registros quedan en logs\divisas.log.
+  - La URL de xe.com se puede cambiar en config.txt (XE_URL).

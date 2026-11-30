@@ -42,34 +42,40 @@ def _parse_sqlserver_candidates(project_config: Path) -> list[tuple[str, bool]]:
     return candidates
 
 
-def _load_credentials_from_windows_store(project_folder: str) -> tuple[str | None, str | None]:
-    cred_path = Path.home() / f".{project_folder}" / "credentials.xml"
-    if not cred_path.exists() and project_folder != "api_so":
-        fallback = Path.home() / ".api_so" / "credentials.xml"
-        cred_path = fallback if fallback.exists() else cred_path
+def credential_paths(base_dir: Path) -> list[Path]:
+    r"""Dónde está la credencial de SQL Server: solo dentro del proyecto.
 
-    if not cred_path.exists():
+    credenciales\sqlserver.xml (la crea P2_configurar.bat). Es un archivo
+    Export-Clixml cifrado con DPAPI: solo sirve para el usuario de Windows que
+    lo creó, en esa PC. No se lee nada del perfil del usuario (~\.api_divisas,
+    ~\.api_so): P2 puede importar esas credenciales viejas una sola vez.
+    """
+    return [base_dir / "credenciales" / "sqlserver.xml"]
+
+
+def _load_credentials_from_windows_store(base_dir: Path) -> tuple[str | None, str | None]:
+    cred_path = next((p for p in credential_paths(base_dir) if p.is_file()), None)
+    if cred_path is None:
         return None, None
 
+    ruta = str(cred_path).replace("'", "''")
     ps_script = (
-        f"$p=Join-Path $env:USERPROFILE '.{project_folder}\\credentials.xml';"
-        "if(-not (Test-Path $p)){"
-        "$p=Join-Path $env:USERPROFILE '.api_so\\credentials.xml'};"
-        "if(Test-Path $p){"
-        "$c=Import-Clixml $p;"
+        f"$c=Import-Clixml -LiteralPath '{ruta}';"
         "Write-Output $c.UserName;"
-        "Write-Output $c.GetNetworkCredential().Password}"
+        "Write-Output $c.GetNetworkCredential().Password"
     )
 
     try:
         result = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", ps_script],
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
             capture_output=True,
             text=True,
             check=False,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
+        # Sin credencial se informa después con un mensaje claro
+        # (db.read_db_settings_from_env: "Ejecutar P2_configurar.bat").
         return None, None
 
     if result.returncode != 0:
@@ -92,10 +98,9 @@ def _servidor_responde(server: str, timeout: float = 3.0) -> bool:
 
 
 def bootstrap_db_environment(base_dir: Path) -> None:
-    project_folder = base_dir.name
-    local_cfg = _parse_key_value_config(Path.home() / f".{project_folder}" / "config.txt")
-    if not local_cfg:
-        local_cfg = _parse_key_value_config(Path.home() / ".api_so" / "config.txt")
+    # Todo sale de la carpeta del proyecto (portable): config.txt y credenciales\.
+    # No se lee nada del perfil del usuario (~\.api_divisas, ~\.api_so).
+    local_cfg = _parse_key_value_config(base_dir / "config.txt")
 
     if not os.getenv("DB_SERVER"):
         candidates = _parse_sqlserver_candidates(base_dir / "config.txt")
@@ -114,11 +119,8 @@ def bootstrap_db_environment(base_dir: Path) -> None:
     if not os.getenv("DB_DATABASE"):
         os.environ["DB_DATABASE"] = local_cfg.get("DB_DATABASE", "GJO_CCO")
 
-    if not os.getenv("DB_DRIVER") and local_cfg.get("DB_DRIVER"):
-        os.environ["DB_DRIVER"] = local_cfg["DB_DRIVER"]
-
     if not os.getenv("DB_USER") or not os.getenv("DB_PASSWORD"):
-        user, password = _load_credentials_from_windows_store(project_folder)
+        user, password = _load_credentials_from_windows_store(base_dir)
         if user and not os.getenv("DB_USER"):
             os.environ["DB_USER"] = user
         if password and not os.getenv("DB_PASSWORD"):

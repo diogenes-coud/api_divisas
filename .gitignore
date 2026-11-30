@@ -29,3 +29,8 @@ dni_list_*.txt
 # OS
 .DS_Store
 Thumbs.db
+
+# Portable: Python del proyecto (se arma con P1), credenciales DPAPI y paquetes
+python/
+credenciales/
+dist/

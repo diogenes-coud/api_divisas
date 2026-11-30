@@ -1,46 +1,62 @@
 ﻿# api_divisas
 
-Carga histórica de cotizaciones desde XE hacia SQL Server, migrada desde macro VBA.
+Carga histórica de cotizaciones desde XE (xe.com) hacia SQL Server
+(`GJO_CCO.dbo.Divisas`), migrada desde macro VBA.
+
+## Portable
+
+El proyecto es **100 % portable**: corre en cualquier PC con Windows 10/11 de 64 bits
+sin instalar Python, sin el ODBC Driver de SQL Server y sin permisos de administrador.
+
+- `python\` es el Python 3.13 del proyecto con sus dependencias (se arma con P1; no va
+  a git). El driver de SQL Server viene dentro de `mssql-python`.
+- La credencial de SQL Server se guarda en `credenciales\sqlserver.xml` (cifrada con
+  DPAPI: solo sirve para ese usuario de Windows en esa PC; no va a git).
+- Todos los lanzadores usan `python\python.exe -s -B` (ignora paquetes de la PC y no
+  crea `__pycache__`).
+
+| Lanzador | Qué hace |
+| --- | --- |
+| `P1_armar_python_portable.bat` | Arma `python\` (la primera vez usa `py -3.13`) o actualiza sus dependencias |
+| `P2_configurar.bat` | Guarda la credencial de SQL Server y prueba la conexión |
+| `P3_ejecutar.bat [desde] [hasta]` | Carga manual (fechas `dd/mm/aaaa`; sin fechas: desde la última de la base hasta ayer) |
+| `P4_abrir_consola.bat` | Consola con el Python portable primero en el PATH |
+| `P6_tarea_programada.bat [estado\|registrar\|quitar\|ejecutar]` | Tarea de Windows: cada hora de 02:03 a 06:03 y de 18:03 a 23:03 |
+| `P7_empaquetar.bat` | Arma `dist\api_divisas\` y un `.zip` para otra PC (sin credenciales ni logs) |
+
+Instalación en otra PC: ver `LEEME_INSTALACION.txt`. Lo de la versión anterior
+(`.venv`, pyodbc, macro de VPN, scripts G1–G4) quedó en `version_anterior\`.
 
 ## Flujo implementado
 
-- Recorre un rango de fechas (`dd/mm/yyyy`).
+- Recorre un rango de fechas.
 - Obtiene la tabla diaria de XE (`currencytables`) para base `ARS` o `USD`.
 - Normaliza cotizaciones (incluyendo notación científica).
 - Inserta en `GJO_CCO.dbo.Divisas` los campos:
-	- `Fecha`, `Fuente`, `Simbolo`, `Divisa`, `Compra`, `Venta`, `Promedio`
+  - `Fecha`, `Fuente`, `Simbolo`, `Divisa`, `Compra`, `Venta`, `Promedio`
 - Omite filas con `Simbolo = ARS` o cotización `Infinity`.
 
 ## Estructura
 
 - `main.py`: orquestador y CLI.
-- `src/app/config/env.py`: bootstrap de variables de entorno y carga de credenciales desde Windows (`credentials.xml`).
-- `src/app/database/db.py`: conexión a SQL Server (mismo patrón que `api_so`).
+- `src/app/config/env.py`: servidor SQL (el primero que responda) y credencial de `credenciales\`.
+- `src/app/config/loader.py`: lectura de `config.txt`.
+- `src/app/database/db.py`: conexión a SQL Server con `mssql-python`.
 - `src/app/services/xe_service.py`: descarga y parseo de tabla XE.
 - `src/app/jobs/load_divisas_job.py`: job ETL por rango de fechas.
+- `src/app/utils/logger.py`: log en `logs\divisas.log`.
+- `scripts/`: armado del Python portable, credencial, empaquetado y tarea programada.
 
-## Instalación
+## Conexión a SQL Server
 
-```bash
-pip install -r requirements.txt
-```
+Servidores candidatos en `config.txt` (líneas `sqlserver:`): primero
+`159.138.115.230` (directo, sin VPN) y después `CCODB-BI.ond.com.ar` (por VPN). Se usa el
+primero que responda en el puerto 1433.
 
-## Variables de entorno requeridas
-
-- `DB_SERVER`
-- `DB_DATABASE` (default: `GJO_CCO`)
-- `DB_USER`
-- `DB_PASSWORD`
-- `DB_DRIVER` (opcional, default: `ODBC Driver 17 for SQL Server`)
-
-Si no están seteadas, el proyecto intenta cargarlas desde:
-
-- `%USERPROFILE%\.api_divisas\config.txt` y `%USERPROFILE%\.api_divisas\credentials.xml`
-- fallback compatible: `%USERPROFILE%\.api_so\config.txt` y `%USERPROFILE%\.api_so\credentials.xml`
+Variables de entorno opcionales (tienen prioridad): `DB_SERVER`, `DB_DATABASE`
+(default `GJO_CCO`), `DB_USER`, `DB_PASSWORD`, `DB_ENCRYPT`, `DB_TRUST_SERVER_CERTIFICATE`.
 
 ## config.txt
-
-El proceso usa `config.txt` (en raíz del proyecto) con estas claves:
 
 - `FECHA_INICIAL` (`base_datos` o fecha `dd/mm/yyyy` / `yyyy-mm-dd`)
 - `FECHA_FINAL` (`ayer` o fecha `dd/mm/yyyy` / `yyyy-mm-dd`)
@@ -52,41 +68,37 @@ El proceso usa `config.txt` (en raíz del proyecto) con estas claves:
 - `AUTO_DESDE_ULTIMA_FECHA_DB` (default `true`)
 - `XE_URL` (plantilla de URL de la tabla de XE, con `{base}` y `{fecha}`; si falta se usa la de XE en español)
 
-Si `FECHA_INICIAL=base_datos` y `AUTO_DESDE_ULTIMA_FECHA_DB=true`, se calcula automáticamente con:
-
-```sql
-SELECT TOP (1) [Fecha]
-FROM [GJO_CCO].[dbo].[Divisas]
-ORDER BY [Fecha] DESC
-```
-
-y usa como inicio **el día siguiente** a esa fecha (evita reprocesar la última fecha ya cargada).
-
-Si `FECHA_FINAL=ayer`, toma automáticamente la fecha de ayer como fin de procesamiento.
+Si `FECHA_INICIAL=base_datos` y `AUTO_DESDE_ULTIMA_FECHA_DB=true`, arranca desde el día
+siguiente a `MAX(Fecha)` de `GJO_CCO.dbo.Divisas`. Si `FECHA_FINAL=ayer`, termina en ayer.
 
 Para reducir bloqueos/rate-limit de XE, se aplica una pausa entre fechas (`SLEEP_ENTRE_FECHAS_SEG`).
 
-Si una fecha no tiene cotización (ej: fin de semana/feriado), el proceso busca hacia atrás hasta `FALLBACK_DIAS_ANTERIORES` y usa la última fecha disponible encontrada, cargándola en la fecha objetivo.
+Si una fecha no tiene cotización (ej: fin de semana/feriado), el proceso busca hacia atrás
+hasta `FALLBACK_DIAS_ANTERIORES` y usa la última fecha disponible encontrada, cargándola en
+la fecha objetivo.
 
-Cuando `LOG_FILAS_SALTADAS=true`, se imprime cada fila saltada con motivo (ej: `Simbolo ARS`, `Cotizacion Infinity`).
-
-La inserción es idempotente por (`Fecha`, `Fuente`, `Simbolo`, `Divisa`) y está alineada con la constraint única de la tabla: si el registro ya existe, se omite sin error.
+La inserción es idempotente por (`Fecha`, `Fuente`, `Simbolo`, `Divisa`): si el registro ya
+existe, se omite sin error.
 
 ## Ejecución
 
-```bash
-python main.py
+```bat
+P3_ejecutar.bat
+P3_ejecutar.bat 01/01/1999 10/01/1999
 ```
 
-Opcionalmente podés overridear por CLI:
+o, desde `P4_abrir_consola.bat`:
 
-```bash
+```bat
 python main.py --fecha-inicial 01/01/1999 --fecha-final 10/01/1999 --from USD --reintentos 5
 ```
 
 Parámetros:
 
-- `--fecha-inicial` (obligatorio)
-- `--fecha-final` (obligatorio)
+- `--fecha-inicial`, `--fecha-final` (`dd/mm/yyyy`, opcionales)
 - `--from` (`ARS` o `USD`, opcional)
 - `--reintentos` (default `3`)
+- `--probar-conexion`: solo prueba la conexión y termina (lo usa P2)
+- `--saltar-si-ok`: termina sin hacer nada si ya hubo una corrida exitosa hasta ayer (lo usa la tarea)
+
+Códigos de salida: `0` OK, `1` alguna fecha o insert con error (se reintenta), `2` error general.

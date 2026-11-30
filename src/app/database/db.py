@@ -1,10 +1,21 @@
+"""Conexión a SQL Server con mssql-python (de Microsoft).
+
+mssql-python trae el driver ODBC 18 dentro del paquete de Python: la PC no
+necesita instalar el "ODBC Driver for SQL Server" ni permisos de
+administrador. Esto permite que el proyecto sea portable.
+"""
+
 from __future__ import annotations
 
 import os
 from dataclasses import dataclass
 from datetime import date, datetime
 
-import pyodbc
+import mssql_python
+
+Connection = mssql_python.Connection
+
+APP_NAME = "api_divisas"
 
 
 @dataclass(frozen=True)
@@ -13,12 +24,13 @@ class DbSettings:
     database: str
     user: str
     password: str
-    driver: str = "ODBC Driver 17 for SQL Server"
+    encrypt: str = "yes"
+    trust_server_certificate: str = "yes"
 
 
 def read_db_settings_from_env() -> DbSettings:
     server = os.getenv("DB_SERVER")
-    database = os.getenv("DB_DATABASE")
+    database = os.getenv("DB_DATABASE", "GJO_CCO")
     user = os.getenv("DB_USER")
     password = os.getenv("DB_PASSWORD")
 
@@ -26,7 +38,6 @@ def read_db_settings_from_env() -> DbSettings:
         key
         for key, value in {
             "DB_SERVER": server,
-            "DB_DATABASE": database,
             "DB_USER": user,
             "DB_PASSWORD": password,
         }.items()
@@ -34,31 +45,43 @@ def read_db_settings_from_env() -> DbSettings:
     ]
 
     if missing:
-        raise EnvironmentError(f"Faltan variables de entorno: {', '.join(missing)}")
+        detalle = ", ".join(missing)
+        if "DB_USER" in missing or "DB_PASSWORD" in missing:
+            raise EnvironmentError(
+                f"Falta la credencial de SQL Server ({detalle}): no existe "
+                "credenciales\\sqlserver.xml o no es de este usuario/PC. "
+                "Ejecutar P2_configurar.bat."
+            )
+        raise EnvironmentError(f"Faltan datos de conexión: {detalle}")
 
     return DbSettings(
         server=server,
         database=database,
         user=user,
         password=password,
-        driver=os.getenv("DB_DRIVER", "ODBC Driver 17 for SQL Server"),
+        encrypt=os.getenv("DB_ENCRYPT", "yes"),
+        trust_server_certificate=os.getenv("DB_TRUST_SERVER_CERTIFICATE", "yes"),
     )
 
 
-def connect(db: DbSettings) -> pyodbc.Connection:
-    encrypt = os.getenv("DB_ENCRYPT", "yes")
-    trust_server_certificate = os.getenv("DB_TRUST_SERVER_CERTIFICATE", "yes")
+def _odbc_value(value: str) -> str:
+    # Entre llaves, una '}' se escapa duplicándola (regla de cadenas ODBC).
+    return "{" + value.replace("}", "}}") + "}"
 
+
+def connect(db: DbSettings) -> Connection:
+    # TrustServerCertificate=yes por defecto: el certificado del servidor no es
+    # de una entidad de confianza y con "no" no conecta (igual que api_blue).
     conn_str = (
-        f"DRIVER={{{db.driver}}};"
         f"SERVER={db.server};"
-        f"DATABASE={db.database};"
-        f"UID={db.user};"
-        f"PWD={db.password};"
-        f"Encrypt={encrypt};"
-        f"TrustServerCertificate={trust_server_certificate};"
+        f"DATABASE={_odbc_value(db.database)};"
+        f"UID={_odbc_value(db.user)};"
+        f"PWD={_odbc_value(db.password)};"
+        f"Encrypt={db.encrypt};"
+        f"TrustServerCertificate={db.trust_server_certificate};"
+        f"APP={APP_NAME};"
     )
-    conn = pyodbc.connect(conn_str, autocommit=False, timeout=30)
+    conn = mssql_python.connect(conn_str, timeout=30, autocommit=False)
     conn.timeout = 30
     return conn
 
@@ -66,7 +89,7 @@ def connect(db: DbSettings) -> pyodbc.Connection:
 insert_report: list[dict[str, str]] = []
 
 
-def safe_execute_insert(cursor: pyodbc.Cursor, sql: str, params: tuple, row_ref: str | int) -> bool:
+def safe_execute_insert(cursor, sql: str, params: tuple, row_ref: str | int) -> bool:
     try:
         cursor.execute(sql, params)
         affected = cursor.rowcount if cursor.rowcount is not None else 0
@@ -99,7 +122,7 @@ def safe_execute_insert(cursor: pyodbc.Cursor, sql: str, params: tuple, row_ref:
         return False
 
 
-def get_last_divisas_date(conn: pyodbc.Connection) -> date | None:
+def get_last_divisas_date(conn: Connection) -> date | None:
     sql = """
     SELECT TOP (1) [Fecha]
     FROM [GJO_CCO].[dbo].[Divisas]

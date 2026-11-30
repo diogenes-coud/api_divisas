@@ -29,6 +29,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--reintentos", type=int, default=3, help="Reintentos por fecha en caso de error")
     parser.add_argument(
+        "--probar-conexion",
+        action="store_true",
+        help="Solo prueba la conexión a SQL Server y termina (uso: P2_configurar.bat)",
+    )
+    parser.add_argument(
         "--saltar-si-ok",
         action="store_true",
         help=(
@@ -96,6 +101,19 @@ def main() -> int:
 
     db_settings = read_db_settings_from_env()
     logger.info("Servidor SQL: %s / base %s", db_settings.server, db_settings.database)
+
+    if args.probar_conexion:
+        with connect(db_settings) as conn:
+            ultima = get_last_divisas_date(conn)
+        logger.info(
+            "Conexión OK: servidor=%s base=%s usuario=%s última fecha cargada=%s",
+            db_settings.server,
+            db_settings.database,
+            db_settings.user,
+            ultima,
+        )
+        return 0
+
     with connect(db_settings) as conn:
         start_date = parse_ddmmyyyy(args.fecha_inicial) if args.fecha_inicial else runtime_cfg.fecha_inicial
         end_date = parse_ddmmyyyy(args.fecha_final) if args.fecha_final else runtime_cfg.fecha_final

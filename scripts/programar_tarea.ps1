@@ -1,9 +1,10 @@
 ﻿# =============================================================================
 # api_divisas - Programación diaria en el Programador de tareas de Windows
 #
-# Ejecuta "main.py --saltar-si-ok" todos los días cada 1 hora en dos franjas:
+# Ejecuta "python\pythonw.exe -s -B main.py --saltar-si-ok" (Python portable) todos los días cada 1 hora en dos franjas:
 #   02:MM a 06:MM y 18:MM a 23:MM (MM = -Minuto, por defecto 03, desfasado
-#   de api_blue que usa :00). La base de datos debe estar accesible.
+#   de api_blue que usa :00). SQL Server directo o por VPN (ver config.txt).
+#   Si se mueve la carpeta, volver a registrar (la tarea guarda la ruta).
 # Con --saltar-si-ok, una vez que una corrida termina sin errores para la
 # fecha de ayer, las siguientes del mismo día terminan sin hacer nada.
 # main.py procesa desde la última fecha en la base hasta ayer (config.txt),
@@ -27,8 +28,26 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Nombre = "api_divisas - Carga diaria de divisas XE"
-$Raiz = Split-Path -Parent $PSScriptRoot
-$Python = Join-Path $Raiz ".venv\Scripts\pythonw.exe"
+# Si la carpeta está en una unidad virtual de "subst" (ej. E:\ => C:\Users\feder),
+# se registra con la ruta real: la unidad subst solo existe dentro de la sesión
+# del usuario y la tarea (sobre todo con -SinSesion) no la vería.
+function Resolve-RutaReal([string]$Ruta) {
+    for ($i = 0; $i -lt 5; $i++) {
+        $unidad = $Ruta.Substring(0, 2).ToUpper()
+        $destino = $null
+        foreach ($linea in @(subst.exe)) {
+            if ($linea -match '^([A-Za-z]:)\\: => (.+)$' -and $Matches[1].ToUpper() -eq $unidad) {
+                $destino = $Matches[2].TrimEnd('\')
+            }
+        }
+        if (-not $destino) { return $Ruta }
+        $Ruta = $destino + $Ruta.Substring(2)
+    }
+    return $Ruta
+}
+
+$Raiz = Resolve-RutaReal (Split-Path -Parent $PSScriptRoot)
+$Python = Join-Path $Raiz "python\pythonw.exe"   # Python portable del proyecto
 $Log = Join-Path $Raiz "logs\divisas.log"
 
 if (-not ($Registrar -or $Estado -or $Quitar)) {
@@ -37,10 +56,11 @@ if (-not ($Registrar -or $Estado -or $Quitar)) {
 }
 
 if ($Registrar) {
-    if (-not (Test-Path $Python)) { throw "No existe $Python. Crear primero el entorno virtual." }
+    if (-not (Test-Path $Python)) { throw "No existe $Python. Ejecutar primero P1_armar_python_portable.bat." }
     if (-not (Test-Path (Join-Path $Raiz "main.py"))) { throw "No existe main.py en $Raiz" }
 
-    $accion = New-ScheduledTaskAction -Execute $Python -Argument "main.py --saltar-si-ok" -WorkingDirectory $Raiz
+    # -s: ignora paquetes instalados en la PC; -B: no crea __pycache__.
+    $accion = New-ScheduledTaskAction -Execute $Python -Argument "-s -B main.py --saltar-si-ok" -WorkingDirectory $Raiz
 
     # Dos franjas diarias, cada 1 hora:
     #   02:MM a 06:MM (5 ejecuciones) y 18:MM a 23:MM (6 ejecuciones).
