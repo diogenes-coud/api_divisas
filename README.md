@@ -58,6 +58,7 @@ sin instalar Python, sin el ODBC Driver de SQL Server y sin permisos de administ
 | `P2_configurar.bat` | Guarda la credencial de SQL Server y prueba la conexión |
 | `P3_ejecutar.bat [desde] [hasta]` | Carga manual (fechas `dd/mm/aaaa`; sin fechas: desde la última de la base hasta ayer) |
 | `P4_abrir_consola.bat` | Consola con el Python portable primero en el PATH |
+| `P5_verificar.bat [corregir\|instalar]` | Solo desarrollo: ruff (lint y formato) y pytest (ver [Desarrollo](#desarrollo)) |
 | `P6_tarea_programada.bat [estado\|registrar\|quitar\|ejecutar]` | Tarea de Windows: cada hora de 02:03 a 06:03 y de 18:03 a 23:03 |
 | `P7_empaquetar.bat` | Arma `dist\api_divisas\` y un `.zip` para otra PC (sin credenciales ni logs) |
 
@@ -139,3 +140,15 @@ Parámetros:
 - `--saltar-si-ok`: termina sin hacer nada si ya hubo una corrida exitosa hasta ayer (lo usa la tarea)
 
 Códigos de salida: `0` OK, `1` alguna fecha o insert con error (se reintenta), `2` error general.
+
+## Desarrollo
+
+- `P5_verificar.bat`: la primera vez instala pytest y ruff (`requirements-dev.txt`) en
+  `herramientas\` (no va a git ni al paquete de P7). Después corre `ruff check`,
+  `ruff format --check` y `pytest`. Con `corregir`, ruff arregla lo automático y da formato.
+- Pruebas en `tests\` (no usan internet ni la base): conversión de cotizaciones, parseo de
+  la tabla de XE, validación de filas, base ARS/USD según la fecha y lectura de `config.txt`.
+- Configuración de ruff y pytest en `pyproject.toml` (también la versión del proyecto).
+- Auditoría de dependencias: `pip-audit` (no queda instalado; se corre aparte cuando haga
+  falta). Al 30/11/2026, sin avisos.
+- Cambios por versión en `CHANGELOG.md` (SemVer, tags `vX.Y.Z`).

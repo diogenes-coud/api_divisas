@@ -39,7 +39,9 @@ con una excepción registrada en el lock.
   `P6_tarea_programada.bat` (cada hora de 02 a 06 y de 18 a 23, minuto :03, con
   `--saltar-si-ok`).
 - **Probar:** `python\python.exe -s -B main.py --probar-conexion` y una corrida corta
-  idempotente: `P3_ejecutar.bat 28/11/2026 29/11/2026`. No hay pruebas automatizadas.
+  idempotente: `P3_ejecutar.bat 28/11/2026 29/11/2026`. Pruebas automáticas y lint:
+  `P5_verificar.bat` (pytest y ruff en `herramientas\`, configurados en `pyproject.toml`).
+  Cada versión se anota en `CHANGELOG.md` y se marca con un tag `vX.Y.Z`.
 
 ## 3. Convenciones propias de este proyecto
 

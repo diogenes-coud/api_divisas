@@ -1,0 +1,4 @@
+# Solo para desarrollo (no viajan en el paquete de P7). Las instala
+# P5_verificar.bat en herramientas\ con el Python portable.
+pytest==9.2.0
+ruff==0.17.6

@@ -160,12 +160,12 @@ def read_db_settings_from_env() -> DbSettings:
     if missing:
         detalle = ", ".join(missing)
         if "DB_USER" in missing or "DB_PASSWORD" in missing:
-            raise EnvironmentError(
+            raise OSError(
                 f"Falta la credencial de SQL Server ({detalle}): no existe "
                 "credenciales\\sqlserver.xml o no es de este usuario/PC. "
                 "Ejecutar P2_configurar.bat."
             )
-        raise EnvironmentError(f"Faltan datos de conexión: {detalle}")
+        raise OSError(f"Faltan datos de conexión: {detalle}")
 
     return DbSettings(
         server=server,

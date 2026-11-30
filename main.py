@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import argparse
 import logging
@@ -17,7 +17,9 @@ BASE_DIR = Path(__file__).resolve().parent
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Carga histórica de divisas XE a SQL Server")
-    parser.add_argument("--config", default="config.txt", help="Ruta a config.txt (default: config.txt)")
+    parser.add_argument(
+        "--config", default="config.txt", help="Ruta a config.txt (default: config.txt)"
+    )
     parser.add_argument("--fecha-inicial", required=False, help="Formato dd/mm/yyyy")
     parser.add_argument("--fecha-final", required=False, help="Formato dd/mm/yyyy")
     parser.add_argument(
@@ -27,7 +29,9 @@ def parse_args() -> argparse.Namespace:
         choices=["ARS", "USD", "ars", "usd"],
         help="Moneda base forzada. Si no se indica: USD antes de 2001-11-16, ARS desde 2001-11-16.",
     )
-    parser.add_argument("--reintentos", type=int, default=3, help="Reintentos por fecha en caso de error")
+    parser.add_argument(
+        "--reintentos", type=int, default=3, help="Reintentos por fecha en caso de error"
+    )
     parser.add_argument(
         "--probar-conexion",
         action="store_true",
@@ -51,6 +55,7 @@ def parse_args() -> argparse.Namespace:
 # La tarea programada (--saltar-si-ok) la consulta para no
 # repetir la carga cada hora una vez que ya salió bien.
 # ============================================================
+
 
 def _marca_ok_path(base_dir: Path) -> Path:
     return base_dir / "logs" / "ultima_ejecucion_ok.txt"
@@ -115,12 +120,20 @@ def main() -> int:
         return 0
 
     with connect(db_settings) as conn:
-        start_date = parse_ddmmyyyy(args.fecha_inicial) if args.fecha_inicial else runtime_cfg.fecha_inicial
+        start_date = (
+            parse_ddmmyyyy(args.fecha_inicial) if args.fecha_inicial else runtime_cfg.fecha_inicial
+        )
         end_date = parse_ddmmyyyy(args.fecha_final) if args.fecha_final else runtime_cfg.fecha_final
-        from_currency = args.from_currency.upper() if args.from_currency else runtime_cfg.from_currency
+        from_currency = (
+            args.from_currency.upper() if args.from_currency else runtime_cfg.from_currency
+        )
         reintentos = max(1, args.reintentos) if args.reintentos else runtime_cfg.reintentos
 
-        if start_date is None and runtime_cfg.usar_fecha_inicial_base_datos and runtime_cfg.auto_desde_ultima_fecha_db:
+        if (
+            start_date is None
+            and runtime_cfg.usar_fecha_inicial_base_datos
+            and runtime_cfg.auto_desde_ultima_fecha_db
+        ):
             last_date = get_last_divisas_date(conn)
             if last_date is not None:
                 start_date = last_date + timedelta(days=1)
@@ -130,14 +143,19 @@ def main() -> int:
                 )
 
         if start_date is None:
-            raise ValueError("No se pudo resolver FECHA_INICIAL. Usá 'base_datos' o una fecha explícita en config.txt")
+            raise ValueError(
+                "No se pudo resolver FECHA_INICIAL. "
+                "Usá 'base_datos' o una fecha explícita en config.txt"
+            )
 
         if end_date is None and runtime_cfg.usar_fecha_final_ayer:
             end_date = date.today() - timedelta(days=1)
             logger.info(f"Fecha final resuelta automáticamente: {end_date.isoformat()} (ayer)")
 
         if end_date is None:
-            raise ValueError("No se pudo resolver FECHA_FINAL. Usá 'ayer' o una fecha explícita en config.txt")
+            raise ValueError(
+                "No se pudo resolver FECHA_FINAL. Usá 'ayer' o una fecha explícita en config.txt"
+            )
 
         if end_date < start_date:
             logger.info(
@@ -148,7 +166,9 @@ def main() -> int:
             return 0
 
         logger.info(f"Rango a procesar: {start_date.isoformat()} -> {end_date.isoformat()}")
-        logger.info(f"Fallback hacia días anteriores activo: {runtime_cfg.fallback_dias_anteriores} días")
+        logger.info(
+            f"Fallback hacia días anteriores activo: {runtime_cfg.fallback_dias_anteriores} días"
+        )
 
         stats = load_divisas_range(
             conn=conn,
@@ -174,9 +194,7 @@ def main() -> int:
     )
 
     if stats.failed_days or errores_insert:
-        logger.warning(
-            "Hubo errores: la ejecución no se marca como exitosa y se reintentará."
-        )
+        logger.warning("Hubo errores: la ejecución no se marca como exitosa y se reintentará.")
         return 1
 
     _guardar_marca_ok(base_dir, end_date)
@@ -192,4 +210,5 @@ if __name__ == "__main__":
         if not logging.getLogger().handlers:
             setup_logging(BASE_DIR)
         logging.getLogger(LOGGER_NAME).exception("Error general: la ejecución no se completó.")
-        raise SystemExit(2)
+        # "from None": el error ya quedó en el log; acá solo se fija el código 2.
+        raise SystemExit(2) from None

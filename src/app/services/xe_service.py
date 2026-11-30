@@ -7,7 +7,6 @@ from decimal import Decimal, InvalidOperation, getcontext
 import requests
 from bs4 import BeautifulSoup
 
-
 getcontext().prec = 40
 
 # Plantilla de URL de la tabla diaria de XE. Se puede reemplazar con XE_URL

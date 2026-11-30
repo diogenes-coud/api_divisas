@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
-import logging
 from time import sleep
 
 import requests
@@ -107,7 +107,8 @@ def load_divisas_range(
                 try:
                     logger.info(
                         f"Descargando XE objetivo={day_str} "
-                        f"consulta={lookup_str} (base={base_currency}) intento {attempt}/{retries_per_day}"
+                        f"consulta={lookup_str} (base={base_currency}) "
+                        f"intento {attempt}/{retries_per_day}"
                     )
                     day_rows = fetch_xe_rows(
                         lookup_date, from_currency=base_currency, url_template=xe_url_template

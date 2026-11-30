@@ -1,0 +1,35 @@
+# Registro de cambios
+
+Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
+git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
+
+## [1.0.0] - 2026-11-30
+
+Primera versión numerada. Junta todo lo hecho hasta la fecha.
+
+### Agregado
+- Carga diaria de la tabla de cotizaciones de xe.com (base ARS, o USD antes del
+  16/11/2001) en `GJO_CCO.dbo.Divisas`, sin duplicar. Por defecto carga desde el día
+  siguiente a la última fecha de la tabla hasta ayer.
+- Tarea programada de Windows (`P6_tarea_programada.bat`): cada hora de 02:03 a 06:03 y
+  de 18:03 a 23:03. Si una corrida ya salió bien, las siguientes del día no hacen nada.
+- Log en `logs\divisas.log` y códigos de salida 0 (OK), 1 (alguna fecha o insert con
+  error, se reintenta) y 2 (error general).
+- URL de xe.com configurable en `config.txt` (`XE_URL`).
+- Proyecto 100 % portable: Python 3.13 propio en `python\`, driver de SQL Server incluido
+  en `mssql-python` y credencial cifrada en `credenciales\`. Lanzadores P1 a P7.
+- Validación de cada fila de XE antes de insertar (cotización numérica que entre en
+  `decimal(38,26)`, largo de `Simbolo` y `Divisa`); si no cumple, se saltea con aviso.
+- Pruebas automáticas con pytest y revisión con ruff (`P5_verificar.bat`).
+- Adopción de los estándares de `a_standards` 1.0.0, con tres excepciones registradas en
+  `standards.lock.yaml` (SEC-014, PY-002 y SEC-017).
+
+### Cambiado
+- `requests` 2.32.3 → 2.33.1 (corrige CVE-2024-47081 y CVE-2026-25645, detectados con
+  pip-audit).
+- Lo de la versión no portable (`.venv`, pyodbc, macro de VPN, scripts G1–G4) pasó a
+  `version_anterior\`.
+
+### Corregido
+- P1 borra los metadatos de la versión anterior de un paquete actualizado (con
+  `--target`, pip los dejaba y pip-audit informaba la versión vieja).

@@ -37,3 +37,8 @@ Thumbs.db
 python/
 credenciales/
 dist/
+
+# Desarrollo: pytest y ruff (P5_verificar.bat)
+herramientas/
+.pytest_cache/
+.ruff_cache/

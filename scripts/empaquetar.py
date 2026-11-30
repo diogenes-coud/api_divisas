@@ -20,9 +20,20 @@ ROOT = Path(__file__).resolve().parent.parent
 NAME = ROOT.name
 OUT = ROOT / "dist" / NAME
 
-FILES = ["main.py", "config.txt", "requirements.txt", "README.md", "LEEME_INSTALACION.txt",
-         "P1_armar_python_portable.bat", "P2_configurar.bat", "P3_ejecutar.bat",
-         "P4_abrir_consola.bat", "P6_tarea_programada.bat", "P7_empaquetar.bat"]
+FILES = [
+    "main.py",
+    "config.txt",
+    "requirements.txt",
+    "README.md",
+    "CHANGELOG.md",
+    "LEEME_INSTALACION.txt",
+    "P1_armar_python_portable.bat",
+    "P2_configurar.bat",
+    "P3_ejecutar.bat",
+    "P4_abrir_consola.bat",
+    "P6_tarea_programada.bat",
+    "P7_empaquetar.bat",
+]
 DIRS = ["src", "scripts", "python"]
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo")
 
@@ -38,8 +49,7 @@ def main() -> int:
             shutil.copy2(ROOT / name, OUT / name)
     for name in DIRS:
         # python\ conserva sus .pyc precompilados (arranque más rápido); el resto no.
-        shutil.copytree(ROOT / name, OUT / name,
-                        ignore=None if name == "python" else IGNORE)
+        shutil.copytree(ROOT / name, OUT / name, ignore=None if name == "python" else IGNORE)
 
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
     zip_path = OUT.parent / f"{NAME}_portable_{stamp}.zip"
