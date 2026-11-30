@@ -74,12 +74,46 @@ Instalación en otra PC: ver `LEEME_INSTALACION.txt`. Lo de la versión anterior
   - `Fecha`, `Fuente`, `Simbolo`, `Divisa`, `Compra`, `Venta`, `Promedio`
 - Omite filas con `Simbolo = ARS` o cotización `Infinity`.
 
+## Maestra de divisas y eventos
+
+Tablas compartidas con api_blue (script en `sql\20261130 - 01 Crea DivisasMaster y
+DivisasEvent.sql`; reversión en `- 02`):
+
+- **`dbo.DivisasMaster`**: una fila por divisa, con id (`DivisasMasterId`), `Fuente` +
+  `Simbolo` (lo que la identifica y no cambia; en XE, el código ISO), nombre actual,
+  `FechaDesde`, `FechaHasta` (`NULL` = vigente) y `UltimaFecha`.
+- **Cascada**: `dbo.Divisas` se relaciona con la maestra por (`Fuente`, `Simbolo`,
+  `Divisa`) con `ON UPDATE CASCADE`. Si xe.com cambia el nombre de una divisa, se cambia
+  en la maestra y SQL Server lo cambia en **toda** la historia de `dbo.Divisas`.
+- **`dbo.DivisasEvent`**: solo hechos importantes, no errores:
+
+| Tipo | Cuándo |
+| --- | --- |
+| `ALTA` | Aparece una divisa nueva en xe.com |
+| `CAMBIO_NOMBRE` | xe.com cambia el nombre (con el día más reciente; recargar fechas viejas no lo deshace) |
+| `BAJA` | Más de 30 días sin cotización (respecto de la última fecha cargada) |
+| `REAPARECE` | Vuelve a tener cotización después de una baja |
+| `CAMBIO_URL` | Cambió `XE_URL` en `config.txt`, o xe.com redirige de forma permanente |
+
+El programa inserta siempre con el nombre de la maestra: recargar fechas viejas con P3
+ya no duplica divisas que xe.com renombró. Los eventos se ven en pantalla como filas de
+la tabla (estado `NUEVA`, `NOMBRE`, `BAJA`, `REAPARECE`, `URL`) y en el resumen.
+
+Consultas útiles:
+
+```sql
+SELECT * FROM GJO_CCO.dbo.DivisasMaster WHERE Fuente = N'XE' AND FechaHasta IS NULL;
+SELECT TOP (50) * FROM GJO_CCO.dbo.DivisasEvent ORDER BY Fecha DESC, DivisasEventId DESC;
+```
+
 ## Estructura
 
 - `main.py`: orquestador y CLI.
 - `src/app/config/env.py`: servidor SQL (el primero que responda), credencial de `credenciales\` y datos de conexión validados.
 - `src/app/config/loader.py`: lectura de `config.txt`.
 - `src/app/database/db.py`: conexión a SQL Server con `mssql-python`.
+- `src/app/database/maestro.py`: maestra de divisas y eventos.
+- `sql\`: scripts de cambios de la base, numerados (SQL-003).
 - `src/app/services/xe_service.py`: descarga y parseo de tabla XE.
 - `src/app/jobs/load_divisas_job.py`: job ETL por rango de fechas.
 - `src/app/utils/logger.py`: log en `logs\divisas.log`.

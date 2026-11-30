@@ -3,6 +3,28 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.3.0] - 2026-11-30
+
+### Agregado
+- `dbo.DivisasMaster`: una fila por divisa (id, Fuente + Simbolo, nombre actual, fecha
+  desde, fecha hasta `NULL` si está vigente, última fecha). Compartida con api_blue.
+- `dbo.Divisas` relacionada con la maestra por (Fuente, Simbolo, Divisa) con
+  `ON UPDATE CASCADE`: un cambio de nombre se aplica a toda la historia.
+- `dbo.DivisasEvent`: alta, cambio de nombre, baja (más de 30 días sin cotización),
+  reaparición y cambio de la dirección de xe.com (en `config.txt` o por redirección
+  permanente). Se informan en pantalla y en el resumen.
+- Scripts de base versionados en `sql\` (creación y reversión).
+
+### Cambiado
+- Las cotizaciones se insertan con el nombre de la maestra: recargar fechas viejas ya no
+  duplica divisas que xe.com renombró.
+- `--probar-conexion` informa cuántas divisas tiene la maestra.
+
+### Datos
+- Carga inicial desde la historia: 198 divisas (185 vigentes), 198 altas, 33 bajas,
+  20 reapariciones y el cambio de nombre de CNH. Las 2.300 filas de CNH con el nombre
+  anterior pasaron al actual (respaldo en `dbo.DivisasRespaldo20261130`).
+
 ## [1.2.1] - 2026-11-30
 
 ### Corregido

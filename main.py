@@ -18,7 +18,8 @@ from src.app.database.db import (
     insert_report,
     pista_conexion,
 )
-from src.app.jobs.load_divisas_job import load_divisas_range
+from src.app.database.maestro import ETIQUETAS, MaestroDivisas
+from src.app.jobs.load_divisas_job import _informar_eventos, load_divisas_range
 from src.app.utils.dates import parse_ddmmyyyy
 from src.app.utils.informe import fmt_fecha
 from src.app.utils.logger import LOGGER_NAME, setup_logging
@@ -126,13 +127,24 @@ def main() -> int:
     if args.probar_conexion:
         with conn:
             ultima = get_last_divisas_date(conn)
+            maestro = MaestroDivisas.cargar(conn)
+        vigentes = sum(1 for s in maestro.series.values() if s.fecha_hasta is None)
         logger.info(
             f"Conexión OK (usuario {db_settings.user}). "
             f"Última fecha cargada: {fmt_fecha(ultima) if ultima else 'ninguna'}"
         )
+        logger.info(f"Maestra: {len(maestro.series)} divisas de XE ({vigentes} vigentes)")
         return 0
 
     with conn:
+        # Maestra de divisas y dirección de xe.com (evento si cambió en config.txt).
+        maestro = MaestroDivisas.cargar(conn)
+        maestro.revisar_url_config(date.today(), runtime_cfg.xe_url)
+        cursor = conn.cursor()
+        _informar_eventos(maestro.guardar(cursor))
+        conn.commit()
+        cursor.close()
+
         start_date = (
             parse_ddmmyyyy(args.fecha_inicial) if args.fecha_inicial else runtime_cfg.fecha_inicial
         )
@@ -185,6 +197,7 @@ def main() -> int:
             fallback_previous_days=runtime_cfg.fallback_dias_anteriores,
             log_skipped_rows=runtime_cfg.log_filas_saltadas,
             xe_url_template=runtime_cfg.xe_url,
+            maestro=maestro,
         )
 
     errores_insert = _errores_de_insert()
@@ -194,7 +207,7 @@ def main() -> int:
         logger.error(f"... y {len(errores_insert) - 20} inserts rechazados más")
 
     hay_errores = bool(stats.failed_days or errores_insert)
-    _resumen(logger, stats, len(errores_insert), hay_errores)
+    _resumen(logger, stats, len(errores_insert), hay_errores, maestro)
     if hay_errores:
         return 1
 
@@ -202,7 +215,13 @@ def main() -> int:
     return 0
 
 
-def _resumen(logger: logging.Logger, stats, rechazadas: int, hay_errores: bool) -> None:
+def _resumen(
+    logger: logging.Logger,
+    stats,
+    rechazadas: int,
+    hay_errores: bool,
+    maestro: MaestroDivisas | None = None,
+) -> None:
     dias_ok = stats.processed_days - stats.failed_days
     logger.info("=" * 22 + " RESUMEN " + "=" * 22)
     logger.info(f"Días leídos de xe.com: {dias_ok} de {stats.processed_days}")
@@ -217,6 +236,12 @@ def _resumen(logger: logging.Logger, stats, rechazadas: int, hay_errores: bool) 
     )
     if rechazadas:
         logger.error(f"Filas rechazadas por la base: {rechazadas}")
+    if maestro and maestro.registrados:
+        cuenta: dict[str, int] = {}
+        for ev in maestro.registrados:
+            cuenta[ETIQUETAS[ev.tipo]] = cuenta.get(ETIQUETAS[ev.tipo], 0) + 1
+        detalle = ", ".join(f"{k.lower()} {v}" for k, v in cuenta.items())
+        logger.info(f"Novedades en DivisasEvent: {detalle}")
     if hay_errores:
         logger.warning("Resultado: CON ERRORES. La tarea lo reintenta en la próxima hora.")
     else:

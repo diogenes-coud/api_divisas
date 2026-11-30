@@ -9,6 +9,7 @@ from time import sleep
 import requests
 
 from src.app.database.db import EXISTENTE, NUEVA, safe_execute_insert
+from src.app.database.maestro import DETALLE_URL_REDIRECCION, ETIQUETAS, Evento, MaestroDivisas
 from src.app.services.xe_service import (
     DEFAULT_XE_URL,
     XeRow,
@@ -92,7 +93,10 @@ def load_divisas_range(
     fallback_previous_days: int = 3,
     log_skipped_rows: bool = True,
     xe_url_template: str = DEFAULT_XE_URL,
+    maestro: MaestroDivisas | None = None,
 ) -> LoadStats:
+    """Carga el rango día por día. Con maestro, mantiene dbo.DivisasMaster y registra
+    los eventos (alta, cambio de nombre, baja, reaparición, cambio de URL)."""
     cursor = conn.cursor()
     processed_days = 0
     inserted_rows = 0
@@ -115,6 +119,7 @@ def load_divisas_range(
             retry_sleep_seconds,
             max(0, int(fallback_previous_days)),
             xe_url_template,
+            maestro,
         )
 
         if day_rows is None:
@@ -131,6 +136,7 @@ def load_divisas_range(
                 )
             )
 
+        a_insertar: list[tuple[int, str, str, str]] = []
         for idx, row in enumerate(day_rows, start=1):
             symbol = row.symbol
             if row.units_per_base == "0":
@@ -162,18 +168,27 @@ def load_divisas_range(
                     logger.info(detalle)
                 continue
 
+            # La maestra da el nombre vigente (y registra alta o cambio de nombre).
+            nombre = maestro.nombre_para(symbol, row.name, current_date) if maestro else row.name
+            a_insertar.append((idx, symbol, nombre, rate))
+
+        if maestro:
+            # Antes de insertar: la relación exige que la serie exista con ese nombre.
+            _informar_eventos(maestro.guardar(cursor))
+
+        for idx, symbol, nombre, rate in a_insertar:
             params = (
                 day_str,
                 fuente,
                 symbol,
-                row.name,
+                nombre,
                 rate,
                 rate,
                 rate,
                 day_str,
                 fuente,
                 symbol,
-                row.name,
+                nombre,
             )
             resultado = safe_execute_insert(cursor, INSERT_SQL, params, f"{day_str}:{idx}")
             if resultado == NUEVA:
@@ -198,6 +213,11 @@ def load_divisas_range(
         if sleep_between_dates_seconds > 0:
             sleep(sleep_between_dates_seconds)
 
+    if maestro:
+        maestro.cerrar_bajas()
+        _informar_eventos(maestro.guardar(cursor))
+        conn.commit()
+
     cursor.close()
     return LoadStats(
         processed_days=processed_days,
@@ -217,6 +237,7 @@ def _descargar_dia(
     retry_sleep_seconds: float,
     fallback_limit: int,
     xe_url_template: str,
+    maestro: MaestroDivisas | None = None,
 ) -> tuple[list[XeRow] | None, date | None, str]:
     """Lee la tabla de xe.com para el día; devuelve (filas, fecha usada, error).
 
@@ -231,7 +252,14 @@ def _descargar_dia(
         for attempt in range(1, retries + 1):
             try:
                 rows = fetch_xe_rows(
-                    lookup_date, from_currency=base_currency, url_template=xe_url_template
+                    lookup_date,
+                    from_currency=base_currency,
+                    url_template=xe_url_template,
+                    al_redirigir=(
+                        (lambda url: maestro.notar_redireccion(current_date, url))
+                        if maestro
+                        else None
+                    ),
                 )
                 return rows, lookup_date, ""
             except (requests.RequestException, ValueError) as exc:
@@ -252,3 +280,13 @@ def _descargar_dia(
                 if attempt < retries:
                     sleep(retry_sleep_seconds)
     return None, None, f"xe.com no trae tabla ni en los {fallback_limit} días anteriores"
+
+
+def _informar_eventos(eventos: list[Evento]) -> None:
+    """Una fila de la tabla por cada hecho importante registrado en DivisasEvent."""
+    for ev in eventos:
+        linea = linea_detalle(ev.fecha, ETIQUETAS[ev.tipo], ev.texto())
+        if ev.tipo == "CAMBIO_URL" and ev.detalle == DETALLE_URL_REDIRECCION:
+            logger.warning(linea + " (actualizar XE_URL en config.txt)")
+        else:
+            logger.info(linea)

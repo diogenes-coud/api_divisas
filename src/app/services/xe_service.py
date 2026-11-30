@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation, getcontext
@@ -94,7 +95,11 @@ def fetch_xe_rows(
     from_currency: str = "ARS",
     timeout: int = 30,
     url_template: str = DEFAULT_XE_URL,
+    al_redirigir: Callable[[str], None] | None = None,
 ) -> list[XeRow]:
+    """Tabla de xe.com del día. al_redirigir(url_final) se llama si xe.com redirige
+    de forma permanente (301/308): la dirección cambió y conviene actualizar XE_URL.
+    """
     date_str = target_date.strftime("%Y-%m-%d")
     base = from_currency.upper()
     url = url_template.replace("{base}", base).replace("{fecha}", date_str)
@@ -105,6 +110,9 @@ def fetch_xe_rows(
 
     response = requests.get(url, headers=headers, timeout=timeout)
     response.raise_for_status()
+    historial = getattr(response, "history", None) or []
+    if al_redirigir and any(r.status_code in (301, 308) for r in historial):
+        al_redirigir(response.url)
 
     soup = BeautifulSoup(response.text, "html.parser")
     table = soup.find("table")

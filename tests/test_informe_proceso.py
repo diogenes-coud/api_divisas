@@ -69,7 +69,7 @@ def _fetch_falso(monkeypatch, respuestas: dict):
     """respuestas: fecha -> lista de filas o excepción a lanzar."""
     pedidas: list[date] = []
 
-    def fetch(lookup_date, from_currency, url_template):
+    def fetch(lookup_date, from_currency, url_template, al_redirigir=None):
         pedidas.append(lookup_date)
         r = respuestas.get(lookup_date, SinTablaXe("la página de xe.com no trae la tabla"))
         if isinstance(r, Exception):

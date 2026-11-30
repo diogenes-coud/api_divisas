@@ -45,6 +45,13 @@ con una excepción registrada en el lock.
 
 ## 3. Convenciones propias de este proyecto
 
+- **Maestra de divisas** (2026-11-30): `dbo.DivisasMaster` (nombre vigente por
+  Fuente + Simbolo) y `dbo.DivisasEvent` (alta, cambio de nombre, baja a los 30 días,
+  reaparición, cambio de URL). Son **compartidas con api_blue**: no cambiar su estructura
+  sin coordinar. `dbo.Divisas` se relaciona por (Fuente, Simbolo, Divisa) con
+  `ON UPDATE CASCADE`: los nombres se cambian en la maestra, nunca en `Divisas`. Los
+  cambios de base van como scripts numerados en `sql\` (SQL-003).
+
 - **100 % portable** (2026-11-30): todo corre con el Python de `python\` (se arma con
   `P1_armar_python_portable.bat`). No reintroducir `.venv`, el Python instalado, pyodbc
   ni el ODBC Driver del sistema. Los `.bat` usan `python\python.exe -s -B`.
