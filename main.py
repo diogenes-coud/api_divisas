@@ -5,9 +5,9 @@ import logging
 from datetime import date, timedelta
 from pathlib import Path
 
-from src.app.config.env import bootstrap_db_environment
+from src.app.config.env import bootstrap_db_environment, read_db_settings_from_env
 from src.app.config.loader import load_runtime_config
-from src.app.database.db import connect, get_last_divisas_date, insert_report, read_db_settings_from_env
+from src.app.database.db import connect, get_last_divisas_date, insert_report
 from src.app.jobs.load_divisas_job import load_divisas_range
 from src.app.utils.dates import parse_ddmmyyyy
 from src.app.utils.logger import LOGGER_NAME, setup_logging

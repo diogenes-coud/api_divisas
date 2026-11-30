@@ -1,0 +1,42 @@
+# Versiones de estándares fijadas para este proyecto.
+# Documentos: <a_standards>/standards/<id>/<versión>/STANDARD.md
+# <a_standards> = variable de entorno A_STANDARDS_HOME, o ..\a_standards
+# No actualizar sin autorización del dueño del proyecto (regla GEN-002).
+# Actualización voluntaria: standards lock <proyecto> --update
+# Excepciones: agregar en 'exceptions' -> {rule, reason, approved_on}
+schema_version: 1
+locked_on: '2026-11-30'
+standards:
+  general:
+    version: 1.0.0
+    sha256: e443cdc528ad60f63744b0e866f1bbd7b4bed70d2fadbb0bb9b8da8df1d93232
+  security:
+    version: 1.0.0
+    sha256: 849fa217c384730cf118a480bba395cce0c20976753b7c60c0dca638bd3d4da5
+  python:
+    version: 1.0.0
+    sha256: 04fc636bbf002b8cbb2e3ce372aeeea47bd5c6e944f02b7f6845527c4d4381af
+  sql:
+    version: 1.0.0
+    sha256: c45c9d91bc6338dbe4b48f815788ea5ae966d753a2e1c9fdf66f160f9219c592
+  sqlserver:
+    version: 1.0.0
+    sha256: 9e0e285909cbe5f1091eaf284a849d51b752853b416533e930192383726c618c
+exceptions:
+- rule: SEC-014
+  reason: Se usa el login personal del dueño (FRutt, db_owner de GJO_CCO, verificado el
+    2026-11-30) por decisión del dueño, hasta que el DBA cree un login propio de
+    api_divisas con permisos solo sobre dbo.Divisas (SELECT, INSERT). Aplica también a
+    MSS-015.
+  approved_on: '2026-11-30'
+- rule: PY-002
+  reason: Proyecto 100 % portable por decisión del dueño (correr en otras PC sin instalar
+    nada ni pedir permisos). Usa el Python propio de python\ (armado con
+    P1_armar_python_portable.bat, excluido de Git) en lugar de .venv.
+  approved_on: '2026-11-30'
+- rule: SEC-017
+  reason: El certificado de SQL Server (CCODB-BI / 159.138.115.230) no es de una entidad de
+    confianza y con TrustServerCertificate=no la conexión falla (probado el 2026-11-30). Se
+    mantiene Encrypt=yes con TrustServerCertificate=yes hasta que el DBA entregue el
+    certificado del servidor para fijarlo en la carpeta del proyecto.
+  approved_on: '2026-11-30'

@@ -2,8 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import Decimal, InvalidOperation
 import logging
 from time import sleep
+
+import requests
 
 from src.app.database.db import safe_execute_insert
 from src.app.services.xe_service import DEFAULT_XE_URL, fetch_xe_rows, normalize_rate
@@ -18,7 +21,13 @@ class LoadStats:
     failed_days: int
 
 
-logger = logging.getLogger("divisas")
+logger = logging.getLogger(__name__)
+
+# Límites de las columnas de GJO_CCO.dbo.Divisas: Compra/Venta/Promedio son
+# decimal(38,26) (hasta 12 dígitos enteros), Simbolo nvarchar(10), Divisa nvarchar(50).
+MAX_DIGITOS_ENTEROS = 38 - 26
+MAX_LARGO_SIMBOLO = 10
+MAX_LARGO_DIVISA = 50
 
 INSERT_SQL = """
 INSERT INTO GJO_CCO.[dbo].[Divisas] (Fecha, Fuente, Simbolo, Divisa, Compra, Venta, Promedio)
@@ -36,6 +45,28 @@ def _resolve_base_currency(target_date: date, forced_currency: str | None = None
         return forced_currency.upper()
     threshold = date(2001, 11, 16)
     return "USD" if target_date < threshold else "ARS"
+
+
+def _motivo_dato_invalido(symbol: str, name: str, rate: str) -> str | None:
+    """Valida la fila de XE antes de mandarla a la base (GEN-020, SEC-010).
+
+    Devuelve el motivo si no entra en las columnas de dbo.Divisas, o None si
+    es válida. Así un dato raro de XE se saltea con aviso en vez de que la
+    base lo rechace y la tarea reintente todas las horas.
+    """
+    try:
+        valor = Decimal(rate)
+    except InvalidOperation:
+        return f"Cotizacion no numérica ({rate!r})"
+    if not valor.is_finite():
+        return f"Cotizacion no numérica ({rate!r})"
+    if len(str(abs(int(valor)))) > MAX_DIGITOS_ENTEROS:
+        return f"Cotizacion fuera de rango para decimal(38,26) ({rate})"
+    if not symbol or len(symbol) > MAX_LARGO_SIMBOLO:
+        return f"Simbolo vacío o de más de {MAX_LARGO_SIMBOLO} caracteres"
+    if not name or len(name) > MAX_LARGO_DIVISA:
+        return f"Divisa vacía o de más de {MAX_LARGO_DIVISA} caracteres"
+    return None
 
 
 def load_divisas_range(
@@ -83,7 +114,9 @@ def load_divisas_range(
                     )
                     source_date_used = lookup_date
                     break
-                except Exception as exc:
+                except (requests.RequestException, ValueError) as exc:
+                    # Error de red/HTTP o tabla de XE sin datos: se reintenta.
+                    # Cualquier otro error es de programación y corta la corrida.
                     last_error = exc
                     if attempt < retries_per_day:
                         sleep(retry_sleep_seconds)
@@ -109,23 +142,31 @@ def load_divisas_range(
 
             rate = normalize_rate(row.base_per_unit)
             skip_reason = None
+            dato_invalido = False
             if symbol == "ARS":
                 skip_reason = "Simbolo ARS"
             elif rate == "Infinity":
                 skip_reason = "Cotizacion Infinity"
             elif not rate:
                 skip_reason = "Cotizacion vacía/no válida"
+            else:
+                skip_reason = _motivo_dato_invalido(symbol, row.name, rate)
+                dato_invalido = skip_reason is not None
 
             if skip_reason is not None:
                 skipped_rows += 1
                 skipped_this_day += 1
-                if log_skipped_rows:
-                    logger.info(
-                        f"[SKIP] fecha_objetivo={day_str} "
-                        f"fila={idx} simbolo={symbol} divisa={row.name} "
-                        f"units_per_base={row.units_per_base} base_per_unit={row.base_per_unit} "
-                        f"motivo={skip_reason}"
-                    )
+                detalle = (
+                    f"fecha_objetivo={day_str} "
+                    f"fila={idx} simbolo={symbol} divisa={row.name} "
+                    f"units_per_base={row.units_per_base} base_per_unit={row.base_per_unit} "
+                    f"motivo={skip_reason}"
+                )
+                if dato_invalido:
+                    # Dato inesperado de XE: siempre se avisa.
+                    logger.warning(f"[SKIP] {detalle}")
+                elif log_skipped_rows:
+                    logger.info(f"[SKIP] {detalle}")
                 continue
 
             params = (

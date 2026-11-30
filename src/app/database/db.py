@@ -7,61 +7,15 @@ administrador. Esto permite que el proyecto sea portable.
 
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass
 from datetime import date, datetime
 
 import mssql_python
 
+from src.app.config.env import DbSettings
+
 Connection = mssql_python.Connection
 
 APP_NAME = "api_divisas"
-
-
-@dataclass(frozen=True)
-class DbSettings:
-    server: str
-    database: str
-    user: str
-    password: str
-    encrypt: str = "yes"
-    trust_server_certificate: str = "yes"
-
-
-def read_db_settings_from_env() -> DbSettings:
-    server = os.getenv("DB_SERVER")
-    database = os.getenv("DB_DATABASE", "GJO_CCO")
-    user = os.getenv("DB_USER")
-    password = os.getenv("DB_PASSWORD")
-
-    missing = [
-        key
-        for key, value in {
-            "DB_SERVER": server,
-            "DB_USER": user,
-            "DB_PASSWORD": password,
-        }.items()
-        if not value
-    ]
-
-    if missing:
-        detalle = ", ".join(missing)
-        if "DB_USER" in missing or "DB_PASSWORD" in missing:
-            raise EnvironmentError(
-                f"Falta la credencial de SQL Server ({detalle}): no existe "
-                "credenciales\\sqlserver.xml o no es de este usuario/PC. "
-                "Ejecutar P2_configurar.bat."
-            )
-        raise EnvironmentError(f"Faltan datos de conexión: {detalle}")
-
-    return DbSettings(
-        server=server,
-        database=database,
-        user=user,
-        password=password,
-        encrypt=os.getenv("DB_ENCRYPT", "yes"),
-        trust_server_certificate=os.getenv("DB_TRUST_SERVER_CERTIFICATE", "yes"),
-    )
 
 
 def _odbc_value(value: str) -> str:
@@ -111,7 +65,10 @@ def safe_execute_insert(cursor, sql: str, params: tuple, row_ref: str | int) -> 
             }
         )
         return False
-    except Exception as exc:
+    except mssql_python.Error as exc:
+        # Solo errores de la base (dato rechazado, conversión, conexión): se
+        # registran y la corrida termina con código 1. Un error de programación
+        # no se atrapa acá y corta la ejecución con su causa (código 2).
         insert_report.append(
             {
                 "row": str(row_ref),

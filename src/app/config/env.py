@@ -4,7 +4,20 @@ import os
 import re
 import socket
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
+
+
+@dataclass(frozen=True)
+class DbSettings:
+    server: str
+    database: str
+    user: str
+    password: str
+    encrypt: str = "yes"
+    # "yes" por excepción SEC-017 (ver standards.lock.yaml): el certificado del
+    # servidor no es de una entidad de confianza y con "no" no conecta.
+    trust_server_certificate: str = "yes"
 
 
 def _parse_key_value_config(path: Path) -> dict[str, str]:
@@ -75,7 +88,7 @@ def _load_credentials_from_windows_store(base_dir: Path) -> tuple[str | None, st
         )
     except (OSError, subprocess.SubprocessError):
         # Sin credencial se informa después con un mensaje claro
-        # (db.read_db_settings_from_env: "Ejecutar P2_configurar.bat").
+        # (read_db_settings_from_env: "Ejecutar P2_configurar.bat").
         return None, None
 
     if result.returncode != 0:
@@ -125,3 +138,40 @@ def bootstrap_db_environment(base_dir: Path) -> None:
             os.environ["DB_USER"] = user
         if password and not os.getenv("DB_PASSWORD"):
             os.environ["DB_PASSWORD"] = password
+
+
+def read_db_settings_from_env() -> DbSettings:
+    """Datos de conexión ya resueltos por bootstrap_db_environment, validados."""
+    server = os.getenv("DB_SERVER")
+    database = os.getenv("DB_DATABASE", "GJO_CCO")
+    user = os.getenv("DB_USER")
+    password = os.getenv("DB_PASSWORD")
+
+    missing = [
+        key
+        for key, value in {
+            "DB_SERVER": server,
+            "DB_USER": user,
+            "DB_PASSWORD": password,
+        }.items()
+        if not value
+    ]
+
+    if missing:
+        detalle = ", ".join(missing)
+        if "DB_USER" in missing or "DB_PASSWORD" in missing:
+            raise EnvironmentError(
+                f"Falta la credencial de SQL Server ({detalle}): no existe "
+                "credenciales\\sqlserver.xml o no es de este usuario/PC. "
+                "Ejecutar P2_configurar.bat."
+            )
+        raise EnvironmentError(f"Faltan datos de conexión: {detalle}")
+
+    return DbSettings(
+        server=server,
+        database=database,
+        user=user,
+        password=password,
+        encrypt=os.getenv("DB_ENCRYPT", "yes"),
+        trust_server_certificate=os.getenv("DB_TRUST_SERVER_CERTIFICATE", "yes"),
+    )

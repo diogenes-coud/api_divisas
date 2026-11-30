@@ -3,6 +3,43 @@
 Carga histórica de cotizaciones desde XE (xe.com) hacia SQL Server
 (`GJO_CCO.dbo.Divisas`), migrada desde macro VBA.
 
+## Requisitos
+
+- Windows 10/11 de 64 bits (no hace falta instalar nada ni ser administrador).
+- Python 3.13 portable en `python\` (lo arma `P1_armar_python_portable.bat`; la primera
+  vez necesita `py -3.13` en la PC donde se arma). Dependencias fijas en `requirements.txt`.
+- SQL Server 2017 (14.0), nivel de compatibilidad 140, base `GJO_CCO`. Acceso de red al
+  puerto 1433 directo o por VPN (ver [Conexión a SQL Server](#conexión-a-sql-server)).
+- Acceso a internet a xe.com.
+
+## Instalación
+
+1. `P1_armar_python_portable.bat` (o descomprimir el paquete de `P7_empaquetar.bat`, que
+   ya trae `python\`; ver `LEEME_INSTALACION.txt`).
+2. `P2_configurar.bat`: guarda la credencial de SQL Server y prueba la conexión.
+3. `P6_tarea_programada.bat registrar`: carga automática diaria.
+
+## Seguridad
+
+- La credencial de SQL Server **no está en el código ni en `config.txt`**: se guarda en
+  `credenciales\sqlserver.xml` con `Export-Clixml` (cifrado DPAPI de Windows; solo la
+  puede leer el mismo usuario en la misma PC). Reemplaza al `.env` de la regla SEC-002.
+  `credenciales\`, `python\`, `dist\`, logs y certificados (`*.pem`, `*.key`) están en
+  `.gitignore`.
+- El log no registra la clave (solo el servidor, la base y el usuario).
+- Los datos se insertan con parámetros (`?`), nunca armando el SQL con texto. Antes de
+  insertar se valida que la cotización sea numérica y entre en `decimal(38,26)` y el largo
+  de `Simbolo` (10) y `Divisa` (50); si no, la fila se saltea con un aviso `[WARNING]`.
+- Excepciones aprobadas a los estándares (detalle en `standards.lock.yaml`): login
+  personal en lugar de uno propio del proyecto (SEC-014), Python portable en lugar de
+  `.venv` (PY-002) y `TrustServerCertificate=yes` porque el certificado del servidor no es
+  de una entidad de confianza (SEC-017).
+
+## Estándares
+
+Se rige por los estándares de `a_standards` fijados en `standards.lock.yaml` (general,
+security, python, sql y sqlserver 1.0.0). Instrucciones para agentes de IA en `AGENTS.md`.
+
 ## Portable
 
 El proyecto es **100 % portable**: corre en cualquier PC con Windows 10/11 de 64 bits
@@ -39,7 +76,7 @@ Instalación en otra PC: ver `LEEME_INSTALACION.txt`. Lo de la versión anterior
 ## Estructura
 
 - `main.py`: orquestador y CLI.
-- `src/app/config/env.py`: servidor SQL (el primero que responda) y credencial de `credenciales\`.
+- `src/app/config/env.py`: servidor SQL (el primero que responda), credencial de `credenciales\` y datos de conexión validados.
 - `src/app/config/loader.py`: lectura de `config.txt`.
 - `src/app/database/db.py`: conexión a SQL Server con `mssql-python`.
 - `src/app/services/xe_service.py`: descarga y parseo de tabla XE.
