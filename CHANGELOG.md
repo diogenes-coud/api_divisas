@@ -3,6 +3,27 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.1.0] - 2026-11-30
+
+### Cambiado
+- Información del proceso más clara y en líneas cortas: una línea por día con su estado
+  (`OK`, `FALLÓ`, `N RECHAZADAS`) y los conteos (leídas, nuevas, existían, salteadas), y
+  un resumen final con los días que fallaron y el resultado.
+- En pantalla, los avisos y errores llevan la marca `AVISO` / `ERROR` y el detalle
+  técnico (traceback) queda solo en `logs\divisas.log`.
+- Los errores se explican en una frase: HTTP 403 de xe.com (posible bloqueo), sin
+  internet, xe.com no responde, página sin tabla, SQL Server inaccesible (con qué
+  revisar: VPN o credencial).
+- Se informa qué servidor SQL se probó y cuál respondió (sin VPN / con VPN).
+- La fila ARS (moneda base) ya no se informa cada día; se sigue contando como salteada.
+- `P3_ejecutar.bat` distingue el código 1 (algún día o fila falló) del 2 (error general).
+
+### Corregido
+- Una falla de acceso a xe.com (red, HTTP) ya no retrocede hasta 30 días buscando otra
+  fecha: el día queda como fallido tras los reintentos. Antes podía hacer 93 descargas
+  por día sin avisar, y con un corte momentáneo cargar en ese día la cotización de un
+  día anterior. Retroceder de día queda solo para páginas sin tabla (feriados).
+
 ## [1.0.0] - 2026-11-30
 
 Primera versión numerada. Junta todo lo hecho hasta la fecha.

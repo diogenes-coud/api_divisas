@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import logging
 import os
 import re
 import socket
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -120,10 +123,16 @@ def bootstrap_db_environment(base_dir: Path) -> None:
         if candidates:
             # Se usa el primer servidor que responda; si ninguno responde,
             # se deja el primero para que el error de conexión sea claro.
-            elegido = next(
-                (c for c in candidates if _servidor_responde(c[0])),
-                candidates[0],
-            )
+            elegido = None
+            for server, requires_vpn in candidates:
+                via = "con VPN" if requires_vpn else "sin VPN"
+                if _servidor_responde(server):
+                    elegido = (server, requires_vpn)
+                    break
+                logger.info(f"Servidor SQL {server} ({via}): no responde, se prueba el siguiente")
+            if elegido is None:
+                logger.warning("Ningún servidor SQL responde en el puerto 1433 (¿VPN apagada?)")
+                elegido = candidates[0]
             os.environ["DB_SERVER"] = elegido[0]
             os.environ["DB_REQUIRES_VPN"] = "true" if elegido[1] else "false"
         elif local_cfg.get("DB_SERVER"):

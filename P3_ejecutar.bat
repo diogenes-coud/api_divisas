@@ -26,7 +26,9 @@ if not "%~2"=="" set "ARGS=%ARGS% --fecha-final %~2"
 set "RESULTADO=%ERRORLEVEL%"
 
 echo.
-if "%RESULTADO%"=="0" (echo CARGA FINALIZADA CORRECTAMENTE) else (echo CARGA CON ERRORES - codigo %RESULTADO%. Ver logs\divisas.log)
+if "%RESULTADO%"=="0" echo CARGA FINALIZADA CORRECTAMENTE
+if "%RESULTADO%"=="1" echo CARGA CON ERRORES: algun dia o fila fallo (ver AVISO/ERROR arriba y logs\divisas.log)
+if "%RESULTADO%"=="2" echo NO SE COMPLETO LA CARGA: error general (ver ERROR arriba y logs\divisas.log)
 pause
 endlocal
 exit /b %RESULTADO%

@@ -7,6 +7,7 @@ administrador. Esto permite que el proyecto sea portable.
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 
 import mssql_python
@@ -16,6 +17,28 @@ from src.app.config.env import DbSettings
 Connection = mssql_python.Connection
 
 APP_NAME = "api_divisas"
+
+
+def describir_error_sql(exc: Exception | str, largo: int = 110) -> str:
+    """Error de SQL Server en una línea corta, sin los prefijos técnicos del driver."""
+    texto = " ".join(str(exc).split())
+    if "DDBC Error:" in texto:  # mssql-python: "Driver Error: ...; DDBC Error: <el real>"
+        texto = texto.split("DDBC Error:", 1)[1]
+    texto = re.sub(
+        r"\[Microsoft\]|\[ODBC Driver [^\]]*\]|\[SQL Server\]|TCP Provider:|SQL Server Network "
+        r"Interfaces:",
+        "",
+        texto,
+    ).strip()
+    return texto if len(texto) <= largo else texto[: largo - 3] + "..."
+
+
+def pista_conexion(exc: Exception) -> str:
+    """Qué revisar cuando no se puede conectar a SQL Server."""
+    texto = str(exc).lower()
+    if "login failed" in texto or "error de inicio de sesión" in texto or "18456" in texto:
+        return "usuario o clave rechazados: revisar con P2_configurar.bat"
+    return "¿VPN encendida? ¿servidor correcto en config.txt?"
 
 
 def _odbc_value(value: str) -> str:
@@ -42,8 +65,13 @@ def connect(db: DbSettings) -> Connection:
 
 insert_report: list[dict[str, str]] = []
 
+# Resultado de safe_execute_insert.
+NUEVA = "nueva"  # se insertó
+EXISTENTE = "existente"  # ya estaba en la tabla (no se duplica)
+RECHAZADA = "rechazada"  # SQL Server dio error
 
-def safe_execute_insert(cursor, sql: str, params: tuple, row_ref: str | int) -> bool:
+
+def safe_execute_insert(cursor, sql: str, params: tuple, row_ref: str | int) -> str:
     try:
         cursor.execute(sql, params)
         affected = cursor.rowcount if cursor.rowcount is not None else 0
@@ -55,7 +83,7 @@ def safe_execute_insert(cursor, sql: str, params: tuple, row_ref: str | int) -> 
                     "detail": "Insert ejecutado correctamente",
                 }
             )
-            return True
+            return NUEVA
 
         insert_report.append(
             {
@@ -64,7 +92,7 @@ def safe_execute_insert(cursor, sql: str, params: tuple, row_ref: str | int) -> 
                 "detail": "Registro ya existente (omitido por condición)",
             }
         )
-        return False
+        return EXISTENTE
     except mssql_python.Error as exc:
         # Solo errores de la base (dato rechazado, conversión, conexión): se
         # registran y la corrida termina con código 1. Un error de programación
@@ -76,7 +104,7 @@ def safe_execute_insert(cursor, sql: str, params: tuple, row_ref: str | int) -> 
                 "detail": str(exc),
             }
         )
-        return False
+        return RECHAZADA
 
 
 def get_last_divisas_date(conn: Connection) -> date | None:

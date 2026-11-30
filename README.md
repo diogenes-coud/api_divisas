@@ -102,7 +102,7 @@ Variables de entorno opcionales (tienen prioridad): `DB_SERVER`, `DB_DATABASE`
 - `REINTENTOS` (default `3`)
 - `SLEEP_ENTRE_FECHAS_SEG` (default `1`)
 - `FALLBACK_DIAS_ANTERIORES` (default `3`)
-- `LOG_FILAS_SALTADAS` (default `true`)
+- `LOG_FILAS_SALTADAS` (default `true`): informa cada fila salteada (Infinity o vacía). Las inválidas se avisan siempre y la ARS (moneda base) nunca
 - `AUTO_DESDE_ULTIMA_FECHA_DB` (default `true`)
 - `XE_URL` (plantilla de URL de la tabla de XE, con `{base}` y `{fecha}`; si falta se usa la de XE en español)
 
@@ -140,6 +140,32 @@ Parámetros:
 - `--saltar-si-ok`: termina sin hacer nada si ya hubo una corrida exitosa hasta ayer (lo usa la tarea)
 
 Códigos de salida: `0` OK, `1` alguna fecha o insert con error (se reintenta), `2` error general.
+
+## Qué informa el proceso
+
+En pantalla (P3) y en `logs\divisas.log`, una línea por día:
+
+```
+11:01:29  Servidor SQL 159.138.115.230 (sin VPN): no responde, se prueba el siguiente
+11:01:31  Servidor SQL: CCODB-BI.ond.com.ar (con VPN), base GJO_CCO
+11:01:31  Rango: 28/11/2026 a 29/11/2026 (2 días)
+11:01:46  28/11/2026  OK  leídas 186, nuevas 0, existían 185, salteadas 1
+11:02:29  AVISO  29/11/2026  intento 1/3: xe.com respondió HTTP 403 (¿bloqueo?); se reintenta
+11:02:32  ERROR  29/11/2026  FALLÓ  xe.com respondió HTTP 403 (¿bloqueo?), tras 3 intentos
+11:02:35  ====================== RESUMEN ======================
+11:02:35  Días leídos de xe.com: 1 de 2
+11:02:35  ERROR  Días que fallaron: 29/11/2026
+11:02:35  Filas: nuevas 0, existían 185, salteadas 1
+11:02:35  AVISO  Resultado: CON ERRORES. La tarea lo reintenta en la próxima hora.
+```
+
+- Estado del día: `OK`, `FALLÓ` (no se pudo leer xe.com: se dice por qué) o
+  `N RECHAZADAS` (SQL Server rechazó N filas).
+- *leídas*: filas de la tabla de xe.com; *nuevas*: insertadas; *existían*: ya estaban en
+  la base (no se duplican); *salteadas*: ARS (moneda base) o cotización inválida.
+- Si un día no tiene tabla (feriado), se usa la del día anterior y se avisa. Si falla el
+  acceso (red, HTTP), no se busca otra fecha: el día queda fallido y se reintenta.
+- En pantalla los errores salen en una línea; el detalle técnico queda en el archivo.
 
 ## Desarrollo
 

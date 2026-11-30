@@ -14,6 +14,38 @@ getcontext().prec = 40
 DEFAULT_XE_URL = "https://www.xe.com/es/currencytables/?from={base}&date={fecha}#table-section"
 
 
+class SinTablaXe(ValueError):
+    """xe.com respondió, pero la página no trae cotizaciones para esa fecha.
+
+    Pasa en feriados o fines de semana: ahí se prueba con el día anterior.
+    No es un problema de acceso.
+    """
+
+
+def describir_error(exc: Exception) -> str:
+    """Frase corta y entendible para un error al leer xe.com."""
+    if isinstance(exc, SinTablaXe):
+        return str(exc)
+    if isinstance(exc, requests.HTTPError) and exc.response is not None:
+        codigo = exc.response.status_code
+        if codigo in (401, 403, 429):
+            return f"xe.com respondió HTTP {codigo} (¿bloqueo?)"
+        return f"xe.com respondió HTTP {codigo} {exc.response.reason or ''}".rstrip()
+    if isinstance(exc, requests.Timeout):
+        return "xe.com no respondió a tiempo"
+    if isinstance(exc, requests.ConnectionError):
+        return "no se pudo conectar con xe.com (¿internet?)"
+    if isinstance(exc, requests.RequestException):
+        return f"error al leer xe.com: {type(exc).__name__}"
+    texto = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
+    return texto[:120]
+
+
+def es_falla_de_acceso(exc: Exception) -> bool:
+    """True si no se pudo leer xe.com (red, HTTP); False si solo faltan datos."""
+    return not isinstance(exc, SinTablaXe)
+
+
 @dataclass(frozen=True)
 class XeRow:
     symbol: str
@@ -67,7 +99,7 @@ def fetch_xe_rows(
     soup = BeautifulSoup(response.text, "html.parser")
     table = soup.find("table")
     if table is None:
-        raise ValueError(f"No se encontró tabla XE para fecha={date_str} base={base}")
+        raise SinTablaXe("la página de xe.com no trae la tabla")
 
     rows: list[XeRow] = []
     body_rows = table.find_all("tr")
@@ -93,5 +125,5 @@ def fetch_xe_rows(
         rows.append(XeRow(symbol=symbol, name=name, units_per_base=units, base_per_unit=inverse))
 
     if not rows:
-        raise ValueError(f"La tabla XE no tiene filas para fecha={date_str} base={base}")
+        raise SinTablaXe("la tabla de xe.com vino vacía")
     return rows

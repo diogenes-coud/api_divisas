@@ -1,0 +1,174 @@
+"""Pruebas de lo que informa el proceso: errores de acceso, días y conteos."""
+
+import logging
+from datetime import date
+
+import mssql_python
+import pytest
+import requests
+
+from src.app.database import db
+from src.app.jobs import load_divisas_job as job
+from src.app.services.xe_service import SinTablaXe, XeRow, describir_error
+from src.app.utils.logger import _FormatoPantalla
+
+
+def _http_error(codigo: int, motivo: str = "") -> requests.HTTPError:
+    respuesta = requests.Response()
+    respuesta.status_code = codigo
+    respuesta.reason = motivo
+    return requests.HTTPError(response=respuesta)
+
+
+@pytest.mark.parametrize(
+    ("exc", "esperado"),
+    [
+        (_http_error(403, "Forbidden"), "HTTP 403 (¿bloqueo"),
+        (_http_error(429), "HTTP 429 (¿bloqueo"),
+        (_http_error(503, "Service Unavailable"), "HTTP 503 Service Unavailable"),
+        (requests.Timeout("x" * 500), "no respondió a tiempo"),
+        (requests.ConnectionError("HTTPSConnectionPool(...) " * 20), "(¿internet?)"),
+        (SinTablaXe("la tabla de xe.com vino vacía"), "vino vacía"),
+    ],
+)
+def test_describir_error_es_corto_y_claro(exc, esperado):
+    texto = describir_error(exc)
+    assert esperado in texto
+    assert len(texto) < 80
+
+
+def test_describir_error_sql_quita_prefijos_y_acorta():
+    exc = mssql_python.Error(
+        "[Microsoft][ODBC Driver 18 for SQL Server][SQL Server]Login failed for user 'x'. "
+        + "detalle " * 50,
+        "",
+    )
+    texto = db.describir_error_sql(exc)
+    assert texto.startswith("Login failed") or "Login failed" in texto[:40]
+    assert "[Microsoft]" not in texto and len(texto) <= 110
+    assert "P2_configurar" in db.pista_conexion(exc)
+
+
+def test_describir_error_sql_de_red():
+    exc = mssql_python.Error(
+        "Driver Error: Client unable to establish connection; DDBC Error: TCP Provider: "
+        "No se puede establecer una conexión ya que el equipo de destino denegó la conexión.",
+        "",
+    )
+    assert db.describir_error_sql(exc).startswith("No se puede establecer una conexión")
+    assert "VPN" in db.pista_conexion(exc)
+
+
+def _fila(symbol: str, rate: str = "1445.12", name: str | None = None) -> XeRow:
+    return XeRow(symbol=symbol, name=name or symbol, units_per_base="0.001", base_per_unit=rate)
+
+
+def _fetch_falso(monkeypatch, respuestas: dict):
+    """respuestas: fecha -> lista de filas o excepción a lanzar."""
+    pedidas: list[date] = []
+
+    def fetch(lookup_date, from_currency, url_template):
+        pedidas.append(lookup_date)
+        r = respuestas.get(lookup_date, SinTablaXe("la página de xe.com no trae la tabla"))
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    monkeypatch.setattr(job, "fetch_xe_rows", fetch)
+    monkeypatch.setattr(job, "sleep", lambda _s: None)
+    return pedidas
+
+
+def test_falla_de_acceso_no_retrocede_dias(monkeypatch, caplog):
+    dia = date(2026, 11, 29)
+    pedidas = _fetch_falso(monkeypatch, {dia: _http_error(403, "Forbidden")})
+    with caplog.at_level(logging.INFO):
+        filas, usada, error = job._descargar_dia(dia, "ARS", 3, 0, 30, "u")
+
+    assert filas is None and usada is None
+    assert pedidas == [dia, dia, dia]  # 3 intentos del mismo día, ninguno anterior
+    assert "HTTP 403" in error and "3 intentos" in error
+    avisos = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(avisos) == 2 and all("se reintenta" in a for a in avisos)
+
+
+def test_sin_tabla_usa_el_dia_anterior(monkeypatch):
+    dia = date(2026, 11, 29)
+    anterior = date(2026, 11, 28)
+    _fetch_falso(monkeypatch, {anterior: [_fila("USD")]})
+    filas, usada, error = job._descargar_dia(dia, "ARS", 1, 0, 30, "u")
+    assert usada == anterior and len(filas) == 1 and error == ""
+
+
+def test_sin_tabla_en_ningun_dia(monkeypatch):
+    _fetch_falso(monkeypatch, {})
+    filas, _usada, error = job._descargar_dia(date(2026, 11, 29), "ARS", 1, 0, 2, "u")
+    assert filas is None and "2 días anteriores" in error
+
+
+class _CursorFalso:
+    """Simula el INSERT ... WHERE NOT EXISTS: USD ya está, EUR es nueva, XXX la rechaza."""
+
+    def __init__(self):
+        self.rowcount = 0
+
+    def execute(self, _sql, params):
+        simbolo = params[2]
+        if simbolo == "XXX":
+            raise mssql_python.Error("Arithmetic overflow", "")
+        self.rowcount = 0 if simbolo == "USD" else 1
+
+    def close(self):
+        pass
+
+
+class _ConexionFalsa:
+    def cursor(self):
+        return _CursorFalso()
+
+    def commit(self):
+        pass
+
+
+def test_conteos_del_dia_y_linea_del_log(monkeypatch, caplog):
+    dia = date(2026, 11, 29)
+    filas = [_fila("USD"), _fila("EUR"), _fila("XXX"), _fila("ARS"), _fila("BTC", "abc")]
+    _fetch_falso(monkeypatch, {dia: filas, date(2026, 11, 30): _http_error(403)})
+    db.insert_report.clear()
+
+    with caplog.at_level(logging.INFO):
+        stats = job.load_divisas_range(
+            _ConexionFalsa(),
+            dia,
+            date(2026, 11, 30),
+            retries_per_day=1,
+            sleep_between_dates_seconds=0,
+        )
+
+    assert (stats.inserted_rows, stats.existing_rows, stats.rejected_rows) == (1, 1, 1)
+    assert stats.skipped_rows == 2  # ARS (moneda base) y BTC (cotización no numérica)
+    assert stats.failed_dates == (date(2026, 11, 30),)
+
+    mensajes = [r.getMessage() for r in caplog.records]
+    assert any(
+        m.startswith("29/11/2026  1 RECHAZADAS por la base")
+        and "leídas 5, nuevas 1, existían 1, salteadas 2" in m
+        for m in mensajes
+    )
+    assert any(m.startswith("30/11/2026  FALLÓ  xe.com respondió HTTP 403") for m in mensajes)
+    assert not any("ARS" in m for m in mensajes)  # la moneda base no se informa
+    assert all(len(m) < 90 for m in mensajes)
+
+
+def test_pantalla_corta_sin_traceback():
+    try:
+        raise ValueError("falla de prueba")
+    except ValueError:
+        import sys
+
+        registro = logging.LogRecord(
+            "x", logging.ERROR, "", 0, "Error general", None, sys.exc_info()
+        )
+    texto = _FormatoPantalla().format(registro)
+    assert "ERROR  Error general" in texto
+    assert "Traceback" not in texto and "logs\\divisas.log" in texto

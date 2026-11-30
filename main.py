@@ -2,13 +2,23 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+import mssql_python
+
 from src.app.config.env import bootstrap_db_environment, read_db_settings_from_env
 from src.app.config.loader import load_runtime_config
-from src.app.database.db import connect, get_last_divisas_date, insert_report
-from src.app.jobs.load_divisas_job import load_divisas_range
+from src.app.database.db import (
+    connect,
+    describir_error_sql,
+    get_last_divisas_date,
+    insert_report,
+    pista_conexion,
+)
+from src.app.jobs.load_divisas_job import fmt_fecha, load_divisas_range
 from src.app.utils.dates import parse_ddmmyyyy
 from src.app.utils.logger import LOGGER_NAME, setup_logging
 
@@ -96,30 +106,32 @@ def main() -> int:
     if args.saltar_si_ok and not (args.fecha_inicial or args.fecha_final):
         fecha_objetivo = runtime_cfg.fecha_final or (date.today() - timedelta(days=1))
         if _leer_marca_ok(base_dir) == fecha_objetivo.isoformat():
-            logger.info(
-                "Ya hubo una ejecución exitosa hasta %s; no se vuelve a procesar.",
-                fecha_objetivo.isoformat(),
-            )
+            logger.info(f"Ya se cargó bien hasta {fmt_fecha(fecha_objetivo)}; nada que hacer.")
             return 0
 
     bootstrap_db_environment(base_dir)
 
     db_settings = read_db_settings_from_env()
-    logger.info("Servidor SQL: %s / base %s", db_settings.server, db_settings.database)
+    via = {"true": " (con VPN)", "false": " (sin VPN)"}.get(os.getenv("DB_REQUIRES_VPN", ""), "")
+    logger.info(f"Servidor SQL: {db_settings.server}{via}, base {db_settings.database}")
+
+    try:
+        conn = connect(db_settings)
+    except mssql_python.Error as exc:
+        logger.error(f"No se pudo conectar a SQL Server: {describir_error_sql(exc)}")
+        logger.error(f"Qué revisar: {pista_conexion(exc)}")
+        return 2
 
     if args.probar_conexion:
-        with connect(db_settings) as conn:
+        with conn:
             ultima = get_last_divisas_date(conn)
         logger.info(
-            "Conexión OK: servidor=%s base=%s usuario=%s última fecha cargada=%s",
-            db_settings.server,
-            db_settings.database,
-            db_settings.user,
-            ultima,
+            f"Conexión OK (usuario {db_settings.user}). "
+            f"Última fecha cargada: {fmt_fecha(ultima) if ultima else 'ninguna'}"
         )
         return 0
 
-    with connect(db_settings) as conn:
+    with conn:
         start_date = (
             parse_ddmmyyyy(args.fecha_inicial) if args.fecha_inicial else runtime_cfg.fecha_inicial
         )
@@ -137,10 +149,7 @@ def main() -> int:
             last_date = get_last_divisas_date(conn)
             if last_date is not None:
                 start_date = last_date + timedelta(days=1)
-                logger.info(
-                    f"Fecha inicial resuelta desde DB: {start_date.isoformat()} "
-                    f"(día siguiente a última cargada {last_date.isoformat()})"
-                )
+                logger.info(f"Última fecha cargada en la base: {fmt_fecha(last_date)}")
 
         if start_date is None:
             raise ValueError(
@@ -150,7 +159,6 @@ def main() -> int:
 
         if end_date is None and runtime_cfg.usar_fecha_final_ayer:
             end_date = date.today() - timedelta(days=1)
-            logger.info(f"Fecha final resuelta automáticamente: {end_date.isoformat()} (ayer)")
 
         if end_date is None:
             raise ValueError(
@@ -158,17 +166,13 @@ def main() -> int:
             )
 
         if end_date < start_date:
-            logger.info(
-                "No hay rango para procesar: "
-                f"fecha_inicial={start_date.isoformat()} fecha_final={end_date.isoformat()}"
-            )
+            logger.info(f"Nada para cargar: la base ya está al día hasta {fmt_fecha(end_date)}")
             _guardar_marca_ok(base_dir, end_date)
             return 0
 
-        logger.info(f"Rango a procesar: {start_date.isoformat()} -> {end_date.isoformat()}")
-        logger.info(
-            f"Fallback hacia días anteriores activo: {runtime_cfg.fallback_dias_anteriores} días"
-        )
+        dias = (end_date - start_date).days + 1
+        cuantos = f"{dias} {'día' if dias == 1 else 'días'}"
+        logger.info(f"Rango: {fmt_fecha(start_date)} a {fmt_fecha(end_date)} ({cuantos})")
 
         stats = load_divisas_range(
             conn=conn,
@@ -184,21 +188,38 @@ def main() -> int:
 
     errores_insert = _errores_de_insert()
     for err in errores_insert[:20]:
-        logger.error("Insert fallido %s: %s", err["row"], err["detail"])
+        logger.error(f"Insert rechazado {err['row']}: {describir_error_sql(err['detail'])}")
+    if len(errores_insert) > 20:
+        logger.error(f"... y {len(errores_insert) - 20} inserts rechazados más")
 
-    logger.info(
-        "Proceso finalizado. "
-        f"días={stats.processed_days}, insertadas={stats.inserted_rows}, "
-        f"saltadas={stats.skipped_rows}, días_fallidos={stats.failed_days}, "
-        f"inserts_fallidos={len(errores_insert)}"
-    )
-
-    if stats.failed_days or errores_insert:
-        logger.warning("Hubo errores: la ejecución no se marca como exitosa y se reintentará.")
+    hay_errores = bool(stats.failed_days or errores_insert)
+    _resumen(logger, stats, len(errores_insert), hay_errores)
+    if hay_errores:
         return 1
 
     _guardar_marca_ok(base_dir, end_date)
     return 0
+
+
+def _resumen(logger: logging.Logger, stats, rechazadas: int, hay_errores: bool) -> None:
+    dias_ok = stats.processed_days - stats.failed_days
+    logger.info("=" * 22 + " RESUMEN " + "=" * 22)
+    logger.info(f"Días leídos de xe.com: {dias_ok} de {stats.processed_days}")
+    if stats.failed_dates:
+        fechas = ", ".join(fmt_fecha(d) for d in stats.failed_dates[:5])
+        if len(stats.failed_dates) > 5:
+            fechas += f" y {len(stats.failed_dates) - 5} más"
+        logger.error(f"Días que fallaron: {fechas}")
+    logger.info(
+        f"Filas: nuevas {stats.inserted_rows}, existían {stats.existing_rows}, "
+        f"salteadas {stats.skipped_rows}"
+    )
+    if rechazadas:
+        logger.error(f"Filas rechazadas por la base: {rechazadas}")
+    if hay_errores:
+        logger.warning("Resultado: CON ERRORES. La tarea lo reintenta en la próxima hora.")
+    else:
+        logger.info("Resultado: OK")
 
 
 if __name__ == "__main__":
@@ -209,6 +230,7 @@ if __name__ == "__main__":
         # con pythonw, sin consola).
         if not logging.getLogger().handlers:
             setup_logging(BASE_DIR)
-        logging.getLogger(LOGGER_NAME).exception("Error general: la ejecución no se completó.")
+        _exc = sys.exc_info()[1]
+        logging.getLogger(LOGGER_NAME).exception(f"Error general: {describir_error_sql(_exc)}")
         # "from None": el error ya quedó en el log; acá solo se fija el código 2.
         raise SystemExit(2) from None

@@ -8,8 +8,15 @@ from time import sleep
 
 import requests
 
-from src.app.database.db import safe_execute_insert
-from src.app.services.xe_service import DEFAULT_XE_URL, fetch_xe_rows, normalize_rate
+from src.app.database.db import EXISTENTE, NUEVA, safe_execute_insert
+from src.app.services.xe_service import (
+    DEFAULT_XE_URL,
+    XeRow,
+    describir_error,
+    es_falla_de_acceso,
+    fetch_xe_rows,
+    normalize_rate,
+)
 from src.app.utils.dates import iter_dates
 
 
@@ -19,6 +26,14 @@ class LoadStats:
     inserted_rows: int
     skipped_rows: int
     failed_days: int
+    existing_rows: int = 0
+    rejected_rows: int = 0
+    failed_dates: tuple[date, ...] = ()
+
+
+def fmt_fecha(d: date) -> str:
+    """Fecha como la escribe el usuario (dd/mm/aaaa)."""
+    return d.strftime("%d/%m/%Y")
 
 
 logger = logging.getLogger(__name__)
@@ -57,11 +72,11 @@ def _motivo_dato_invalido(symbol: str, name: str, rate: str) -> str | None:
     try:
         valor = Decimal(rate)
     except InvalidOperation:
-        return f"Cotizacion no numérica ({rate!r})"
+        return f"cotización no numérica ({rate[:20]!r})"
     if not valor.is_finite():
-        return f"Cotizacion no numérica ({rate!r})"
+        return f"cotización no numérica ({rate[:20]!r})"
     if len(str(abs(int(valor)))) > MAX_DIGITOS_ENTEROS:
-        return f"Cotizacion fuera de rango para decimal(38,26) ({rate})"
+        return f"cotización fuera de rango para decimal(38,26) ({rate})"
     if not symbol or len(symbol) > MAX_LARGO_SIMBOLO:
         return f"Simbolo vacío o de más de {MAX_LARGO_SIMBOLO} caracteres"
     if not name or len(name) > MAX_LARGO_DIVISA:
@@ -85,56 +100,34 @@ def load_divisas_range(
     cursor = conn.cursor()
     processed_days = 0
     inserted_rows = 0
+    existing_rows = 0
     skipped_rows = 0
-    failed_days = 0
+    rejected_rows = 0
+    failed_dates: list[date] = []
 
     for current_date in iter_dates(start_date, end_date):
         processed_days += 1
         day_str = current_date.strftime("%Y-%m-%d")
+        dia = fmt_fecha(current_date)
         base_currency = _resolve_base_currency(current_date, from_currency)
-        inserted_this_day = 0
-        skipped_this_day = 0
+        nuevas = existentes = salteadas = rechazadas = 0
 
-        day_rows = None
-        last_error = None
-        source_date_used: date | None = None
-        fallback_limit = max(0, int(fallback_previous_days))
-
-        for back_days in range(0, fallback_limit + 1):
-            lookup_date = current_date - timedelta(days=back_days)
-            lookup_str = lookup_date.strftime("%Y-%m-%d")
-            for attempt in range(1, retries_per_day + 1):
-                try:
-                    logger.info(
-                        f"Descargando XE objetivo={day_str} "
-                        f"consulta={lookup_str} (base={base_currency}) "
-                        f"intento {attempt}/{retries_per_day}"
-                    )
-                    day_rows = fetch_xe_rows(
-                        lookup_date, from_currency=base_currency, url_template=xe_url_template
-                    )
-                    source_date_used = lookup_date
-                    break
-                except (requests.RequestException, ValueError) as exc:
-                    # Error de red/HTTP o tabla de XE sin datos: se reintenta.
-                    # Cualquier otro error es de programación y corta la corrida.
-                    last_error = exc
-                    if attempt < retries_per_day:
-                        sleep(retry_sleep_seconds)
-
-            if day_rows is not None:
-                break
+        day_rows, source_date_used, error = _descargar_dia(
+            current_date,
+            base_currency,
+            retries_per_day,
+            retry_sleep_seconds,
+            max(0, int(fallback_previous_days)),
+            xe_url_template,
+        )
 
         if day_rows is None:
-            failed_days += 1
-            logger.warning(f"Sin datos para {day_str}: {last_error}")
+            failed_dates.append(current_date)
+            logger.error(f"{dia}  FALLÓ  {error}")
             continue
 
-        if source_date_used and source_date_used != current_date:
-            logger.info(
-                f"[INFO] {day_str} sin cotización directa, "
-                f"se usa cotización disponible de {source_date_used.strftime('%Y-%m-%d')}"
-            )
+        if source_date_used != current_date:
+            logger.info(f"{dia}  sin tabla en xe.com; se usa la del {fmt_fecha(source_date_used)}")
 
         for idx, row in enumerate(day_rows, start=1):
             symbol = row.symbol
@@ -155,19 +148,14 @@ def load_divisas_range(
                 dato_invalido = skip_reason is not None
 
             if skip_reason is not None:
-                skipped_rows += 1
-                skipped_this_day += 1
-                detalle = (
-                    f"fecha_objetivo={day_str} "
-                    f"fila={idx} simbolo={symbol} divisa={row.name} "
-                    f"units_per_base={row.units_per_base} base_per_unit={row.base_per_unit} "
-                    f"motivo={skip_reason}"
-                )
+                salteadas += 1
+                detalle = f"{dia}  fila {idx} salteada: {symbol} ({row.name}) {skip_reason}"
                 if dato_invalido:
                     # Dato inesperado de XE: siempre se avisa.
-                    logger.warning(f"[SKIP] {detalle}")
-                elif log_skipped_rows:
-                    logger.info(f"[SKIP] {detalle}")
+                    logger.warning(detalle)
+                elif log_skipped_rows and symbol != "ARS":
+                    # ARS es la moneda base: se saltea siempre, no hace falta avisarlo.
+                    logger.info(detalle)
                 continue
 
             params = (
@@ -183,17 +171,27 @@ def load_divisas_range(
                 symbol,
                 row.name,
             )
-            did_insert = safe_execute_insert(cursor, INSERT_SQL, params, f"{day_str}:{idx}")
-            if did_insert:
-                inserted_rows += 1
-                inserted_this_day += 1
+            resultado = safe_execute_insert(cursor, INSERT_SQL, params, f"{day_str}:{idx}")
+            if resultado == NUEVA:
+                nuevas += 1
+            elif resultado == EXISTENTE:
+                existentes += 1
+            else:
+                rechazadas += 1
 
         conn.commit()
-        logger.info(
-            f"OK {day_str} -> "
-            f"insertadas_dia={inserted_this_day} saltadas_dia={skipped_this_day} "
-            f"insertadas_total={inserted_rows} saltadas_total={skipped_rows}"
+        inserted_rows += nuevas
+        existing_rows += existentes
+        skipped_rows += salteadas
+        rejected_rows += rechazadas
+
+        conteo = (
+            f"leídas {len(day_rows)}, nuevas {nuevas}, existían {existentes}, salteadas {salteadas}"
         )
+        if rechazadas:
+            logger.warning(f"{dia}  {rechazadas} RECHAZADAS por la base  {conteo}")
+        else:
+            logger.info(f"{dia}  OK  {conteo}")
 
         if sleep_between_dates_seconds > 0:
             sleep(sleep_between_dates_seconds)
@@ -203,5 +201,49 @@ def load_divisas_range(
         processed_days=processed_days,
         inserted_rows=inserted_rows,
         skipped_rows=skipped_rows,
-        failed_days=failed_days,
+        failed_days=len(failed_dates),
+        existing_rows=existing_rows,
+        rejected_rows=rejected_rows,
+        failed_dates=tuple(failed_dates),
     )
+
+
+def _descargar_dia(
+    current_date: date,
+    base_currency: str,
+    retries: int,
+    retry_sleep_seconds: float,
+    fallback_limit: int,
+    xe_url_template: str,
+) -> tuple[list[XeRow] | None, date | None, str]:
+    """Lee la tabla de xe.com para el día; devuelve (filas, fecha usada, error).
+
+    - Falla de acceso (red, HTTP): se reintenta y, si sigue, el día falla.
+      No se retrocede de día: el problema no es la fecha y se cargaría la
+      cotización de otro día.
+    - Página sin tabla (feriado, fin de semana): se prueba con el día anterior,
+      hasta fallback_limit días.
+    """
+    dia = fmt_fecha(current_date)
+    for back_days in range(0, fallback_limit + 1):
+        lookup_date = current_date - timedelta(days=back_days)
+        for attempt in range(1, retries + 1):
+            try:
+                rows = fetch_xe_rows(
+                    lookup_date, from_currency=base_currency, url_template=xe_url_template
+                )
+                return rows, lookup_date, ""
+            except (requests.RequestException, ValueError) as exc:
+                # Cualquier otro error es de programación y corta la corrida.
+                motivo = describir_error(exc)
+                if es_falla_de_acceso(exc):
+                    if attempt == retries:
+                        return (
+                            None,
+                            None,
+                            f"{motivo}, tras {retries} intento{'s' if retries > 1 else ''}",
+                        )
+                    logger.warning(f"{dia}  intento {attempt}/{retries}: {motivo}; se reintenta")
+                if attempt < retries:
+                    sleep(retry_sleep_seconds)
+    return None, None, f"xe.com no trae tabla ni en los {fallback_limit} días anteriores"
