@@ -24,45 +24,112 @@ DEST = ROOT / "python"
 REQ = ROOT / "requirements.txt"
 VERSION = (3, 13)
 
-PY_FILES = ["python.exe", "pythonw.exe", "python3.dll", f"python3{VERSION[1]}.dll",
-            "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt"]
-PY_LIB_SKIP = {"test", "idlelib", "tkinter", "turtledemo", "site-packages", "ensurepip",
-               "__pycache__", "turtle.py"}
+PY_FILES = [
+    "python.exe",
+    "pythonw.exe",
+    "python3.dll",
+    f"python3{VERSION[1]}.dll",
+    "vcruntime140.dll",
+    "vcruntime140_1.dll",
+    "LICENSE.txt",
+]
+PY_LIB_SKIP = {
+    "test",
+    "idlelib",
+    "tkinter",
+    "turtledemo",
+    "site-packages",
+    "ensurepip",
+    "__pycache__",
+    "turtle.py",
+}
 PY_DLL_SKIP = ("_tkinter", "tcl", "tk")
 
 
 def _pip_target(python: Path, site: Path, extra: list[str]) -> None:
     subprocess.run(
-        [str(python), "-s", "-m", "pip", "install", "-r", str(REQ), "pip",
-         "--target", str(site), "--upgrade", "--no-compile", "-q",
-         "--disable-pip-version-check", *extra],
+        [
+            str(python),
+            "-s",
+            "-m",
+            "pip",
+            "install",
+            "-r",
+            str(REQ),
+            "pip",
+            "--target",
+            str(site),
+            "--upgrade",
+            "--no-compile",
+            "-q",
+            "--disable-pip-version-check",
+            *extra,
+        ],
         check=True,
     )
     shutil.rmtree(site / "bin", ignore_errors=True)  # lanzadores .exe que no se usan
+    _borrar_metadatos_viejos(site)
+
+
+def _borrar_metadatos_viejos(site: Path) -> None:
+    """Borra el *.dist-info de la versión anterior de un paquete actualizado.
+
+    Con --target, pip reemplaza el código del paquete pero deja la carpeta
+    <paquete>-<versión vieja>.dist-info. Esa carpeta hace que pip-audit (y
+    pip list) informen la versión vieja. Se conserva la más reciente.
+    """
+    por_paquete: dict[str, list[Path]] = {}
+    for d in site.glob("*.dist-info"):
+        nombre = d.name[: -len(".dist-info")].rsplit("-", 1)[0].lower().replace("-", "_")
+        por_paquete.setdefault(nombre, []).append(d)
+    for carpetas in por_paquete.values():
+        if len(carpetas) > 1:
+            carpetas.sort(key=lambda p: p.stat().st_mtime)
+            for vieja in carpetas[:-1]:
+                print(f"Borrando metadatos viejos: {vieja.name}")
+                shutil.rmtree(vieja)
 
 
 def armar() -> None:
     if sys.version_info[:2] != VERSION:
-        raise SystemExit(f"Para armar python\\ hace falta Python {VERSION[0]}.{VERSION[1]} "
-                         f"(se está usando {sys.version.split()[0]}).")
+        raise SystemExit(
+            f"Para armar python\\ hace falta Python {VERSION[0]}.{VERSION[1]} "
+            f"(se está usando {sys.version.split()[0]})."
+        )
     base = Path(sys.base_prefix)
     print(f"Copiando Python {sys.version.split()[0]} desde {base} ...")
     DEST.mkdir(parents=True)
     for name in PY_FILES:
         if (base / name).is_file():
             shutil.copy2(base / name, DEST / name)
-    shutil.copytree(base / "DLLs", DEST / "DLLs",
-                    ignore=lambda _d, names: [n for n in names if n.lower().startswith(PY_DLL_SKIP)])
-    shutil.copytree(base / "Lib", DEST / "Lib",
-                    ignore=lambda d, names: [n for n in names
-                                             if (Path(d) == base / "Lib" and n in PY_LIB_SKIP)
-                                             or n == "__pycache__"])
+    shutil.copytree(
+        base / "DLLs",
+        DEST / "DLLs",
+        ignore=lambda _d, names: [n for n in names if n.lower().startswith(PY_DLL_SKIP)],
+    )
+    shutil.copytree(
+        base / "Lib",
+        DEST / "Lib",
+        ignore=lambda d, names: [
+            n for n in names if (Path(d) == base / "Lib" and n in PY_LIB_SKIP) or n == "__pycache__"
+        ],
+    )
     site = DEST / "Lib" / "site-packages"
     site.mkdir()
     print("Instalando dependencias en python\\Lib\\site-packages ...")
-    _pip_target(Path(sys.executable), site,
-                ["--only-binary=:all:", "--platform", "win_amd64",
-                 "--python-version", f"{VERSION[0]}.{VERSION[1]}", "--implementation", "cp"])
+    _pip_target(
+        Path(sys.executable),
+        site,
+        [
+            "--only-binary=:all:",
+            "--platform",
+            "win_amd64",
+            "--python-version",
+            f"{VERSION[0]}.{VERSION[1]}",
+            "--implementation",
+            "cp",
+        ],
+    )
     print("Precompilando ...")
     compileall.compile_dir(str(DEST / "Lib"), quiet=1, workers=0)
 
@@ -82,9 +149,16 @@ def main() -> int:
         if DEST.exists():
             shutil.rmtree(DEST)
         armar()
-    out = subprocess.run([str(DEST / "python.exe"), "-s", "-c",
-                          "import sys, mssql_python, requests, bs4; print(sys.version.split()[0])"],
-                         capture_output=True, text=True)
+    out = subprocess.run(
+        [
+            str(DEST / "python.exe"),
+            "-s",
+            "-c",
+            "import sys, mssql_python, requests, bs4; print(sys.version.split()[0])",
+        ],
+        capture_output=True,
+        text=True,
+    )
     if out.returncode != 0:
         print(out.stderr)
         raise SystemExit("El Python portable no quedó bien armado.")
