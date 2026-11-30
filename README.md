@@ -143,29 +143,42 @@ Códigos de salida: `0` OK, `1` alguna fecha o insert con error (se reintenta), 
 
 ## Qué informa el proceso
 
-En pantalla (P3) y en `logs\divisas.log`, una línea por día:
+En pantalla (P3) y en `logs\divisas.log`, una tabla con una fila por día. Ejemplo real
+(una corrida normal y una con xe.com inaccesible):
 
 ```
-11:01:29  Servidor SQL 159.138.115.230 (sin VPN): no responde, se prueba el siguiente
-11:01:31  Servidor SQL: CCODB-BI.ond.com.ar (con VPN), base GJO_CCO
-11:01:31  Rango: 28/11/2026 a 29/11/2026 (2 días)
-11:01:46  28/11/2026  OK  leídas 186, nuevas 0, existían 185, salteadas 1
-11:02:29  AVISO  29/11/2026  intento 1/3: xe.com respondió HTTP 403 (¿bloqueo?); se reintenta
-11:02:32  ERROR  29/11/2026  FALLÓ  xe.com respondió HTTP 403 (¿bloqueo?), tras 3 intentos
-11:02:35  ====================== RESUMEN ======================
-11:02:35  Días leídos de xe.com: 1 de 2
-11:02:35  ERROR  Días que fallaron: 29/11/2026
-11:02:35  Filas: nuevas 0, existían 185, salteadas 1
-11:02:35  AVISO  Resultado: CON ERRORES. La tarea lo reintenta en la próxima hora.
+12:16:56         Servidor SQL: CCODB-BI.ond.com.ar (con VPN), base GJO_CCO
+12:16:57         Rango: 27/11/2026 a 29/11/2026 (3 días)
+12:16:57         fecha       estado       leídas nuevas existían salteadas rechazadas
+12:17:11         27/11/2026  OK              186      0      185         1          0
+12:17:20         28/11/2026  OK              186      0      185         1          0
+12:17:29         29/11/2026  OK              186      0      185         1          0
+12:17:30         ====================== RESUMEN ======================
+12:17:30         Días leídos de xe.com: 3 de 3
+12:17:30         Filas: nuevas 0, existían 555, salteadas 3
+12:17:30         Resultado: OK
+
+12:17:44         fecha       estado       leídas nuevas existían salteadas rechazadas
+12:17:44  AVISO  29/11/2026  intento 1/3  no se pudo conectar con xe.com (¿internet?); se reintenta
+12:17:47  ERROR  29/11/2026  FALLÓ        no se pudo conectar con xe.com (¿internet?), tras 3 intentos
+12:17:47         ====================== RESUMEN ======================
+12:17:47         Días leídos de xe.com: 0 de 1
+12:17:47  ERROR  Días que fallaron: 29/11/2026
+12:17:47  AVISO  Resultado: CON ERRORES. La tarea lo reintenta en la próxima hora.
 ```
 
-- Estado del día: `OK`, `FALLÓ` (no se pudo leer xe.com: se dice por qué) o
-  `N RECHAZADAS` (SQL Server rechazó N filas).
+- La marca `AVISO` / `ERROR` ocupa siempre el mismo lugar (en blanco si es información),
+  así los mensajes empiezan en la misma columna.
+- Estado del día: `OK`; `CON ERRORES` (SQL Server rechazó filas: ver *rechazadas*);
+  `FALLÓ` (no se pudo leer xe.com: se dice por qué); `intento N/M` (reintento);
+  `OTRO DÍA` (sin tabla ese día, se usa la del día anterior).
 - *leídas*: filas de la tabla de xe.com; *nuevas*: insertadas; *existían*: ya estaban en
-  la base (no se duplican); *salteadas*: ARS (moneda base) o cotización inválida.
-- Si un día no tiene tabla (feriado), se usa la del día anterior y se avisa. Si falla el
-  acceso (red, HTTP), no se busca otra fecha: el día queda fallido y se reintenta.
-- En pantalla los errores salen en una línea; el detalle técnico queda en el archivo.
+  la base (no se duplican); *salteadas*: ARS (moneda base) o cotización inválida;
+  *rechazadas*: SQL Server dio error.
+- Si un día no tiene tabla (feriado), se usa la del día anterior. Si falla el acceso
+  (red, HTTP), no se busca otra fecha: el día queda fallido y se reintenta.
+- En pantalla los errores salen en una línea (con "(ver log)" si hay detalle técnico);
+  el traceback queda solo en el archivo.
 
 ## Desarrollo
 

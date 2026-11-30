@@ -18,6 +18,7 @@ from src.app.services.xe_service import (
     normalize_rate,
 )
 from src.app.utils.dates import iter_dates
+from src.app.utils.informe import encabezado_dias, fmt_fecha, linea_detalle, linea_dia
 
 
 @dataclass(frozen=True)
@@ -29,11 +30,6 @@ class LoadStats:
     existing_rows: int = 0
     rejected_rows: int = 0
     failed_dates: tuple[date, ...] = ()
-
-
-def fmt_fecha(d: date) -> str:
-    """Fecha como la escribe el usuario (dd/mm/aaaa)."""
-    return d.strftime("%d/%m/%Y")
 
 
 logger = logging.getLogger(__name__)
@@ -105,10 +101,10 @@ def load_divisas_range(
     rejected_rows = 0
     failed_dates: list[date] = []
 
+    logger.info(encabezado_dias())
     for current_date in iter_dates(start_date, end_date):
         processed_days += 1
         day_str = current_date.strftime("%Y-%m-%d")
-        dia = fmt_fecha(current_date)
         base_currency = _resolve_base_currency(current_date, from_currency)
         nuevas = existentes = salteadas = rechazadas = 0
 
@@ -123,11 +119,17 @@ def load_divisas_range(
 
         if day_rows is None:
             failed_dates.append(current_date)
-            logger.error(f"{dia}  FALLÓ  {error}")
+            logger.error(linea_detalle(current_date, "FALLÓ", error))
             continue
 
         if source_date_used != current_date:
-            logger.info(f"{dia}  sin tabla en xe.com; se usa la del {fmt_fecha(source_date_used)}")
+            logger.info(
+                linea_detalle(
+                    current_date,
+                    "OTRO DÍA",
+                    f"sin tabla en xe.com; se usa la del {fmt_fecha(source_date_used)}",
+                )
+            )
 
         for idx, row in enumerate(day_rows, start=1):
             symbol = row.symbol
@@ -149,7 +151,9 @@ def load_divisas_range(
 
             if skip_reason is not None:
                 salteadas += 1
-                detalle = f"{dia}  fila {idx} salteada: {symbol} ({row.name}) {skip_reason}"
+                detalle = linea_detalle(
+                    current_date, f"fila {idx}", f"salteada {symbol} ({row.name}): {skip_reason}"
+                )
                 if dato_invalido:
                     # Dato inesperado de XE: siempre se avisa.
                     logger.warning(detalle)
@@ -185,13 +189,11 @@ def load_divisas_range(
         skipped_rows += salteadas
         rejected_rows += rechazadas
 
-        conteo = (
-            f"leídas {len(day_rows)}, nuevas {nuevas}, existían {existentes}, salteadas {salteadas}"
-        )
+        linea = linea_dia(current_date, len(day_rows), nuevas, existentes, salteadas, rechazadas)
         if rechazadas:
-            logger.warning(f"{dia}  {rechazadas} RECHAZADAS por la base  {conteo}")
+            logger.warning(linea)
         else:
-            logger.info(f"{dia}  OK  {conteo}")
+            logger.info(linea)
 
         if sleep_between_dates_seconds > 0:
             sleep(sleep_between_dates_seconds)
@@ -224,7 +226,6 @@ def _descargar_dia(
     - Página sin tabla (feriado, fin de semana): se prueba con el día anterior,
       hasta fallback_limit días.
     """
-    dia = fmt_fecha(current_date)
     for back_days in range(0, fallback_limit + 1):
         lookup_date = current_date - timedelta(days=back_days)
         for attempt in range(1, retries + 1):
@@ -243,7 +244,11 @@ def _descargar_dia(
                             None,
                             f"{motivo}, tras {retries} intento{'s' if retries > 1 else ''}",
                         )
-                    logger.warning(f"{dia}  intento {attempt}/{retries}: {motivo}; se reintenta")
+                    logger.warning(
+                        linea_detalle(
+                            current_date, f"intento {attempt}/{retries}", f"{motivo}; se reintenta"
+                        )
+                    )
                 if attempt < retries:
                     sleep(retry_sleep_seconds)
     return None, None, f"xe.com no trae tabla ni en los {fallback_limit} días anteriores"

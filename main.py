@@ -18,8 +18,9 @@ from src.app.database.db import (
     insert_report,
     pista_conexion,
 )
-from src.app.jobs.load_divisas_job import fmt_fecha, load_divisas_range
+from src.app.jobs.load_divisas_job import load_divisas_range
 from src.app.utils.dates import parse_ddmmyyyy
+from src.app.utils.informe import fmt_fecha
 from src.app.utils.logger import LOGGER_NAME, setup_logging
 
 BASE_DIR = Path(__file__).resolve().parent

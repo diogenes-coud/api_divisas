@@ -3,6 +3,19 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.2.0] - 2026-11-30
+
+### Cambiado
+- El proceso se informa en una tabla con columnas alineadas, igual que api_blue 1.2.0:
+  encabezado y una fila por día con fecha, estado y los números alineados a la derecha
+  (leídas, nuevas, existían, salteadas, rechazadas). En `FALLÓ` y en los reintentos, el
+  motivo va después del estado; un motivo largo se recorta con "…".
+- La marca `AVISO` / `ERROR` ocupa siempre 7 lugares (en blanco para la información), así
+  todos los mensajes empiezan en la misma columna. En el archivo, el nivel también tiene
+  ancho fijo.
+- En pantalla, las líneas con detalle técnico terminan en "(ver log)" en lugar de
+  "(detalle en logs\divisas.log)", que las hacía pasar de 120 caracteres.
+
 ## [1.1.0] - 2026-11-30
 
 ### Cambiado

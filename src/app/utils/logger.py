@@ -7,7 +7,9 @@ from pathlib import Path
 LOGGER_NAME = "divisas"
 
 # En pantalla solo se marcan los avisos y errores, para que se vean de un vistazo.
+# Todas las líneas dejan el mismo lugar para la marca, así quedan alineadas.
 _MARCAS = {logging.WARNING: "AVISO  ", logging.ERROR: "ERROR  ", logging.CRITICAL: "ERROR  "}
+_SIN_MARCA = " " * 7
 
 
 class _FormatoPantalla(logging.Formatter):
@@ -18,9 +20,10 @@ class _FormatoPantalla(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         hora = self.formatTime(record, "%H:%M:%S")
-        texto = f"{hora}  {_MARCAS.get(record.levelno, '')}{record.getMessage()}"
+        texto = f"{hora}  {_MARCAS.get(record.levelno, _SIN_MARCA)}{record.getMessage()}"
         if record.exc_info:
-            texto += "  (detalle en logs\\divisas.log)"
+            # Corto, para que la línea no se parta en la consola; P3 indica el archivo.
+            texto += "  (ver log)"
         return texto
 
 
@@ -34,7 +37,7 @@ def setup_logging(base_dir: Path, log_level: str = "INFO") -> logging.Logger:
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     archivo = logging.FileHandler(logs_dir / "divisas.log", encoding="utf-8")
-    archivo.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+    archivo.setFormatter(logging.Formatter("%(asctime)s [%(levelname)-7s] %(message)s"))
     handlers: list[logging.Handler] = [archivo]
     if sys.stdout is not None:
         pantalla = logging.StreamHandler(sys.stdout)

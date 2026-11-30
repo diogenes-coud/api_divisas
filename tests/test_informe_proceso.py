@@ -1,6 +1,7 @@
 """Pruebas de lo que informa el proceso: errores de acceso, días y conteos."""
 
 import logging
+import re
 from datetime import date
 
 import mssql_python
@@ -10,6 +11,7 @@ import requests
 from src.app.database import db
 from src.app.jobs import load_divisas_job as job
 from src.app.services.xe_service import SinTablaXe, XeRow, describir_error
+from src.app.utils.informe import encabezado_dias, linea_detalle, linea_dia
 from src.app.utils.logger import _FormatoPantalla
 
 
@@ -150,14 +152,44 @@ def test_conteos_del_dia_y_linea_del_log(monkeypatch, caplog):
     assert stats.failed_dates == (date(2026, 11, 30),)
 
     mensajes = [r.getMessage() for r in caplog.records]
-    assert any(
-        m.startswith("29/11/2026  1 RECHAZADAS por la base")
-        and "leídas 5, nuevas 1, existían 1, salteadas 2" in m
-        for m in mensajes
-    )
-    assert any(m.startswith("30/11/2026  FALLÓ  xe.com respondió HTTP 403") for m in mensajes)
+    assert mensajes[0] == encabezado_dias()
+    fila = next(m for m in mensajes if m.startswith("29/11/2026  CON ERRORES"))
+    assert fila.split()[3:] == ["5", "1", "1", "2", "1"]  # leídas nuevas existían salt. rech.
+    assert any(m.startswith("30/11/2026  FALLÓ        xe.com respondió HTTP 403") for m in mensajes)
     assert not any("ARS" in m for m in mensajes)  # la moneda base no se informa
     assert all(len(m) < 90 for m in mensajes)
+
+
+def test_columnas_alineadas_bajo_el_encabezado():
+    encabezado = encabezado_dias()
+    filas = [
+        linea_dia(date(2026, 11, 28), 186, 0, 185, 1, 0),
+        linea_dia(date(2026, 11, 29), 99999, 99999, 99999, 99999, 99999),
+        linea_dia(date(2026, 11, 30), 5, 1, 1, 2, 1),
+    ]
+    assert all(len(f) == len(encabezado) for f in filas)
+    assert len(encabezado) < 90
+    # Cada número termina justo donde termina su título (alineado a la derecha).
+    finales = [m.end() for m in re.finditer(r"\S+", encabezado)]
+    for f in filas:
+        assert all(f[fin - 1].isdigit() for fin in finales[-5:])
+    assert filas[0].startswith("28/11/2026  OK          ")
+    assert filas[2].startswith("30/11/2026  CON ERRORES ")
+
+
+def test_detalle_largo_se_recorta():
+    linea = linea_detalle(date(2026, 11, 29), "FALLÓ", "x" * 200)
+    assert linea.endswith("…") and len(linea) < 90
+
+
+def test_pantalla_info_deja_lugar_para_la_marca():
+    info = logging.LogRecord("x", logging.INFO, "", 0, "mensaje", None, None)
+    aviso = logging.LogRecord("x", logging.WARNING, "", 0, "mensaje", None, None)
+    texto_info = _FormatoPantalla().format(info)
+    texto_aviso = _FormatoPantalla().format(aviso)
+    assert texto_info[8:] == "  " + " " * 7 + "mensaje"  # HH:MM:SS + 2 + 7 espacios
+    assert texto_aviso[8:] == "  AVISO  mensaje"
+    assert texto_info.index("mensaje") == texto_aviso.index("mensaje")
 
 
 def test_pantalla_corta_sin_traceback():
@@ -171,4 +203,4 @@ def test_pantalla_corta_sin_traceback():
         )
     texto = _FormatoPantalla().format(registro)
     assert "ERROR  Error general" in texto
-    assert "Traceback" not in texto and "logs\\divisas.log" in texto
+    assert "Traceback" not in texto and texto.endswith("  (ver log)")
