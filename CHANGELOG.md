@@ -3,6 +3,24 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.2.1] - 2026-11-30
+
+### Corregido
+- Cualquier apóstrofo del nombre de una divisa (' ’ ‘ ʼ ʻ ´ `) se guarda como "_", no solo
+  el común. En abril de 2026 xe.com escribió "Pa’anga" y la serie de TOP quedó partida en
+  dos nombres durante 12 días.
+
+### Datos (auditoría de `dbo.Divisas` del 30/11/2026)
+- Sin días completos faltantes entre el 16/11/1995 y el 29/11/2026. De 108 tramos con
+  huecos por divisa, 103 coinciden con lo que publica xe.com (divisa no publicada en esas
+  fechas, o cotización "Infinity").
+- Se cargaron las 4 filas que faltaban y hoy xe.com sí publica: XLM del 01/04/2019 y SLL,
+  VEF y ZWD del 03/11/2024 (solo esas filas; con P3 también se habría duplicado CNH, que
+  xe.com hoy nombra distinto en fechas viejas).
+- Se unificó el nombre de TOP en las 12 filas del 23/04 al 04/05/2026 ("Pa_anga tonganés").
+- Nota: recargar con P3 fechas anteriores a un cambio de nombre en xe.com (por ejemplo
+  CNH, antes del 01/05/2024) inserta la divisa otra vez con el nombre nuevo.
+
 ## [1.2.0] - 2026-11-30
 
 ### Cambiado

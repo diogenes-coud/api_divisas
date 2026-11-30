@@ -58,6 +58,16 @@ def _clean_text(value: str) -> str:
     return value.replace("\xa0", " ").strip()
 
 
+# Apóstrofos que xe.com usa según la época: ' ’ ‘ ʼ ʻ ´ `. Siempre se guardan
+# como "_" (criterio histórico de la tabla), así el nombre de la divisa no
+# cambia y no se parte su serie (pasó con TOP "Pa’anga" en abril de 2026).
+_APOSTROFOS = str.maketrans({c: "_" for c in "'’‘ʼʻ´`"})
+
+
+def _normalizar_nombre(value: str) -> str:
+    return _clean_text(value).translate(_APOSTROFOS)
+
+
 def _decimal_to_plain(raw: str) -> str:
     value = _clean_text(raw).replace(",", "")
     if value in {"", "Infinity"}:
@@ -111,12 +121,12 @@ def fetch_xe_rows(
         row_header = tr.find("th")
         if len(cols) >= 4:
             symbol = _clean_text(cols[0].get_text(" ", strip=True))
-            name = _clean_text(cols[1].get_text(" ", strip=True)).replace("'", "_")
+            name = _normalizar_nombre(cols[1].get_text(" ", strip=True))
             units = _clean_text(cols[2].get_text(" ", strip=True))
             inverse = _clean_text(cols[3].get_text(" ", strip=True))
         elif len(cols) >= 3 and row_header is not None:
             symbol = _clean_text(row_header.get_text(" ", strip=True))
-            name = _clean_text(cols[0].get_text(" ", strip=True)).replace("'", "_")
+            name = _normalizar_nombre(cols[0].get_text(" ", strip=True))
             units = _clean_text(cols[1].get_text(" ", strip=True))
             inverse = _clean_text(cols[2].get_text(" ", strip=True))
         else:

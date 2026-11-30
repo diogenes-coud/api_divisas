@@ -82,3 +82,12 @@ def test_fetch_xe_rows_sin_datos_lanza_value_error(monkeypatch, html):
     _con_html(monkeypatch, html)
     with pytest.raises(ValueError):
         fetch_xe_rows(date(2026, 11, 29))
+
+
+@pytest.mark.parametrize("apostrofo", ["'", "’", "‘", "ʼ", "ʻ", "´", "`"])
+def test_cualquier_apostrofo_se_guarda_como_guion_bajo(monkeypatch, apostrofo):
+    # xe.com escribió "Pa’anga" (U+2019) en abril de 2026 y partió la serie de TOP.
+    fila = f"<td>TOP</td><td>Pa{apostrofo}anga tonganés</td><td>1</td><td>579.1</td>"
+    html = f"<table><tr>{fila}</tr></table>"
+    _con_html(monkeypatch, html)
+    assert fetch_xe_rows(date(2026, 4, 25))[0].name == "Pa_anga tonganés"
