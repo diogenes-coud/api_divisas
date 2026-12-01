@@ -3,6 +3,29 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.9.0] - 2026-12-01
+
+### Agregado
+- Tabla `dbo.DivisasUSD` (reemplaza a la vista calculada del mismo nombre): las
+  cotizaciones tal como las publica xe.com con base USD (`from=USD`), no calculadas.
+  Mismas columnas y relaciones con la maestra que `dbo.Divisas`; `MonedaReferencia`
+  siempre 'USD'; incluye ARS y omite USD (la moneda base). Scripts `sql` 11 (creación)
+  y 12 (reversión).
+- Cada corrida carga las dos tablas, cada una con su última fecha y su revisión de días
+  faltantes. Opción `--tabla divisas|usd|ambas` (default `ambas`). La tarea programada
+  da el día por terminado solo si se cargaron las dos.
+
+### Cambiado
+- Las filas de cada día se insertan en un solo INSERT (antes una por fila): el día pasa
+  de ~12 s a ~3,5 s por la VPN. Si la base rechaza alguna fila, ese día se repite fila
+  por fila para identificarla y guardar las demás.
+
+### Datos
+- Verificada contra el cálculo ARS / USD de `dbo.Divisas` (27 a 30/11/2026): diferencia
+  relativa máxima 2e-16, mismos ids y nombres.
+- La historia desde el 16/11/1995 se carga con
+  `python\python.exe -s -B main.py --tabla usd --fecha-inicial 16/11/1995`.
+
 ## [1.8.0] - 2026-12-01
 
 ### Agregado

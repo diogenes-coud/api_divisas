@@ -92,10 +92,11 @@ DivisasEvent.sql`; reversión en `- 02`):
   `MonedaReferencia`: **USD hasta el 15/11/2001** (xe.com con base USD) y **ARS desde el
   16/11/2001**. Para comparar valores a través de esa fecha hay que tenerlo en cuenta.
   La precisión es `decimal(38,26)` (DivisasBlue usa 22,10) por VEF, ZWD y criptomonedas.
-- **Vista `dbo.DivisasUSD`** (script `- 07`; reversión `- 08`): las mismas cotizaciones en
-  dólares por unidad (valor en ARS / USD del día; hasta el 15/11/2001 ya están en USD),
-  más el peso argentino (`ARS` = 1 / USD, serie XE / ARS de la maestra) desde el 16/11/2001. Verificada contra xe.com
-  con base USD: coincide hasta ~1e-16.
+- **Tabla `dbo.DivisasUSD`** (script `- 11`; reversión `- 12`; reemplaza a la vista de los
+  scripts 07 y 09): las cotizaciones **tal como las publica xe.com con base USD**, cargadas
+  por el programa (no calculadas). Mismas columnas y relaciones que `dbo.Divisas`;
+  incluye ARS y no guarda USD (la moneda base, vale 1). Cada corrida carga las dos tablas
+  (`--tabla divisas|usd|ambas`). Historia: `main.py --tabla usd --fecha-inicial 16/11/1995`.
 - xe.com ya no muestra en sus tablas históricas RUB, IRR, CUP, KPW, BYN, CUC ni SYP:
   `dbo.Divisas` es la única copia de esas cotizaciones. No borrarlas.
 - **`dbo.DivisasEvent`**: solo hechos importantes, no errores:

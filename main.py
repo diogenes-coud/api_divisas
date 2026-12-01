@@ -20,7 +20,14 @@ from src.app.database.db import (
     pista_conexion,
 )
 from src.app.database.maestro import ETIQUETAS, MaestroDivisas
-from src.app.jobs.load_divisas_job import _informar_eventos, load_divisas_range
+from src.app.jobs.load_divisas_job import (
+    DIVISAS_USD,
+    TABLAS,
+    Destino,
+    LoadStats,
+    _informar_eventos,
+    load_divisas_range,
+)
 from src.app.utils.dates import parse_ddmmyyyy
 from src.app.utils.informe import fmt_fecha
 from src.app.utils.logger import LOGGER_NAME, setup_logging
@@ -44,6 +51,15 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--reintentos", type=int, default=3, help="Reintentos por fecha en caso de error"
+    )
+    parser.add_argument(
+        "--tabla",
+        default="ambas",
+        choices=["ambas", "divisas", "usd"],
+        help=(
+            "Tabla a cargar: divisas (xe.com con base ARS), usd (DivisasUSD, xe.com con "
+            "base USD) o ambas (default)"
+        ),
     )
     parser.add_argument(
         "--probar-conexion",
@@ -146,90 +162,37 @@ def main() -> int:
         conn.commit()
         cursor.close()
 
-        start_date = (
+        fecha_inicial = (
             parse_ddmmyyyy(args.fecha_inicial) if args.fecha_inicial else runtime_cfg.fecha_inicial
         )
         end_date = parse_ddmmyyyy(args.fecha_final) if args.fecha_final else runtime_cfg.fecha_final
+        if end_date is None and runtime_cfg.usar_fecha_final_ayer:
+            end_date = date.today() - timedelta(days=1)
+        if end_date is None:
+            raise ValueError(
+                "No se pudo resolver FECHA_FINAL. Usá 'ayer' o una fecha explícita en config.txt"
+            )
         from_currency = (
             args.from_currency.upper() if args.from_currency else runtime_cfg.from_currency
         )
         reintentos = max(1, args.reintentos) if args.reintentos else runtime_cfg.reintentos
 
-        huecos: list[date] = []
-        if (
-            start_date is None
-            and runtime_cfg.usar_fecha_inicial_base_datos
-            and runtime_cfg.auto_desde_ultima_fecha_db
-        ):
-            last_date = get_last_divisas_date(conn)
-            if last_date is not None:
-                start_date = last_date + timedelta(days=1)
-                logger.info(f"Última fecha cargada en la base: {fmt_fecha(last_date)}")
-                if runtime_cfg.revisar_huecos_dias:
-                    # Un día que falló en una corrida de varios días queda atrás de la
-                    # última fecha y no se volvería a pedir: se recupera acá.
-                    desde = last_date - timedelta(days=runtime_cfg.revisar_huecos_dias)
-                    try:
-                        huecos = dias_faltantes(conn, desde, last_date)
-                    except mssql_python.Error as exc:
-                        # Es una revisión extra: si la tabla está bloqueada, se sigue
-                        # con la carga normal y se revisa en la próxima corrida.
-                        conn.rollback()
-                        logger.warning(
-                            f"No se pudieron revisar los días faltantes: "
-                            f"{describir_error_sql(exc)}; se revisa en la próxima corrida"
-                        )
-                    if huecos:
-                        lista = ", ".join(fmt_fecha(d) for d in huecos[:5])
-                        mas = f" y {len(huecos) - 5} más" if len(huecos) > 5 else ""
-                        if len(huecos) == 1:
-                            aviso = f"Falta 1 día ya pasado: {lista}; se vuelve a pedir"
-                        else:
-                            aviso = (
-                                f"Faltan {len(huecos)} días ya pasados: {lista}{mas}; "
-                                "se vuelven a pedir"
-                            )
-                        logger.warning(aviso)
-
-        if start_date is None:
-            raise ValueError(
-                "No se pudo resolver FECHA_INICIAL. "
-                "Usá 'base_datos' o una fecha explícita en config.txt"
+        destinos = list(TABLAS.values()) if args.tabla == "ambas" else [TABLAS[args.tabla]]
+        resultados: list[tuple[Destino, LoadStats]] = []
+        for destino in destinos:
+            stats = _cargar_tabla(
+                conn,
+                logger,
+                destino,
+                runtime_cfg,
+                fecha_inicial,
+                end_date,
+                from_currency,
+                reintentos,
+                maestro,
             )
-
-        if end_date is None and runtime_cfg.usar_fecha_final_ayer:
-            end_date = date.today() - timedelta(days=1)
-
-        if end_date is None:
-            raise ValueError(
-                "No se pudo resolver FECHA_FINAL. Usá 'ayer' o una fecha explícita en config.txt"
-            )
-
-        if end_date < start_date and not huecos:
-            logger.info(f"Nada para cargar: la base ya está al día hasta {fmt_fecha(end_date)}")
-            _guardar_marca_ok(base_dir, end_date)
-            return 0
-
-        dias = max(0, (end_date - start_date).days + 1)
-        cuantos = f"{dias} {'día' if dias == 1 else 'días'}"
-        if dias:
-            logger.info(f"Rango: {fmt_fecha(start_date)} a {fmt_fecha(end_date)} ({cuantos})")
-        if huecos:
-            logger.info(f"Días faltantes a recuperar: {len(huecos)}")
-
-        stats = load_divisas_range(
-            conn=conn,
-            start_date=start_date,
-            end_date=end_date,
-            from_currency=from_currency,
-            retries_per_day=reintentos,
-            sleep_between_dates_seconds=runtime_cfg.sleep_entre_fechas_seg,
-            fallback_previous_days=runtime_cfg.fallback_dias_anteriores,
-            log_skipped_rows=runtime_cfg.log_filas_saltadas,
-            xe_url_template=runtime_cfg.xe_url,
-            maestro=maestro,
-            dias_extra=huecos,
-        )
+            if stats is not None:
+                resultados.append((destino, stats))
 
     errores_insert = _errores_de_insert()
     for err in errores_insert[:20]:
@@ -237,34 +200,139 @@ def main() -> int:
     if len(errores_insert) > 20:
         logger.error(f"... y {len(errores_insert) - 20} inserts rechazados más")
 
-    hay_errores = bool(stats.failed_days or errores_insert)
-    _resumen(logger, stats, len(errores_insert), hay_errores, maestro)
+    hay_errores = bool(errores_insert) or any(st.failed_days for _d, st in resultados)
+    if resultados:
+        _resumen(logger, resultados, len(errores_insert), hay_errores, maestro)
     if hay_errores:
         return 1
 
-    _guardar_marca_ok(base_dir, end_date)
+    if args.tabla == "ambas":
+        # La tarea programada da por terminado el día solo si se cargaron las dos tablas.
+        _guardar_marca_ok(base_dir, end_date)
     return 0
+
+
+def _cargar_tabla(
+    conn,
+    logger: logging.Logger,
+    destino: Destino,
+    runtime_cfg,
+    fecha_inicial: date | None,
+    end_date: date,
+    from_currency: str | None,
+    reintentos: int,
+    maestro: MaestroDivisas,
+) -> LoadStats | None:
+    """Carga una tabla; devuelve sus estadísticas o None si no había nada para cargar."""
+    base = destino.base or "ARS"
+    logger.info(f"---- {destino.tabla} (xe.com con base {base}) ----")
+    start_date = fecha_inicial
+    huecos: list[date] = []
+    if (
+        start_date is None
+        and runtime_cfg.usar_fecha_inicial_base_datos
+        and runtime_cfg.auto_desde_ultima_fecha_db
+    ):
+        last_date = get_last_divisas_date(conn, destino.tabla)
+        if last_date is None and destino is DIVISAS_USD:
+            # Tabla nueva: lo automático arranca en la fecha final. La historia se carga
+            # aparte: main.py --tabla usd --fecha-inicial 16/11/1995
+            start_date = end_date
+            logger.warning(
+                f"{destino.tabla} está vacía: se carga desde {fmt_fecha(end_date)}. "
+                "Historia: main.py --tabla usd --fecha-inicial 16/11/1995"
+            )
+        elif last_date is not None:
+            start_date = last_date + timedelta(days=1)
+            logger.info(f"Última fecha cargada: {fmt_fecha(last_date)}")
+            if runtime_cfg.revisar_huecos_dias:
+                huecos = _revisar_huecos(
+                    conn, logger, destino, last_date, runtime_cfg.revisar_huecos_dias
+                )
+
+    if start_date is None:
+        raise ValueError(
+            "No se pudo resolver FECHA_INICIAL. "
+            "Usá 'base_datos' o una fecha explícita en config.txt"
+        )
+
+    if end_date < start_date and not huecos:
+        logger.info(f"Nada para cargar: está al día hasta {fmt_fecha(end_date)}")
+        return None
+
+    dias = max(0, (end_date - start_date).days + 1)
+    cuantos = f"{dias} {'día' if dias == 1 else 'días'}"
+    if dias:
+        logger.info(f"Rango: {fmt_fecha(start_date)} a {fmt_fecha(end_date)} ({cuantos})")
+    if huecos:
+        logger.info(f"Días faltantes a recuperar: {len(huecos)}")
+
+    return load_divisas_range(
+        conn=conn,
+        start_date=start_date,
+        end_date=end_date,
+        from_currency=from_currency,
+        retries_per_day=reintentos,
+        sleep_between_dates_seconds=runtime_cfg.sleep_entre_fechas_seg,
+        fallback_previous_days=runtime_cfg.fallback_dias_anteriores,
+        log_skipped_rows=runtime_cfg.log_filas_saltadas,
+        xe_url_template=runtime_cfg.xe_url,
+        maestro=maestro,
+        dias_extra=huecos,
+        destino=destino,
+    )
+
+
+def _revisar_huecos(
+    conn, logger: logging.Logger, destino: Destino, last_date: date, dias: int
+) -> list[date]:
+    """Días que faltan en los últimos `dias` días cargados de la tabla.
+
+    Un día que falló en una corrida de varios días queda atrás de la última fecha y no
+    se volvería a pedir: se recupera acá. Es una revisión extra: si la tabla está
+    bloqueada, se sigue con la carga normal y se revisa en la próxima corrida.
+    """
+    try:
+        huecos = dias_faltantes(conn, last_date - timedelta(days=dias), last_date, destino.tabla)
+    except mssql_python.Error as exc:
+        conn.rollback()
+        logger.warning(
+            f"No se pudieron revisar los días faltantes: "
+            f"{describir_error_sql(exc)}; se revisa en la próxima corrida"
+        )
+        return []
+    if huecos:
+        lista = ", ".join(fmt_fecha(d) for d in huecos[:5])
+        mas = f" y {len(huecos) - 5} más" if len(huecos) > 5 else ""
+        if len(huecos) == 1:
+            logger.warning(f"Falta 1 día ya pasado: {lista}; se vuelve a pedir")
+        else:
+            logger.warning(
+                f"Faltan {len(huecos)} días ya pasados: {lista}{mas}; se vuelven a pedir"
+            )
+    return huecos
 
 
 def _resumen(
     logger: logging.Logger,
-    stats,
+    resultados: list[tuple[Destino, LoadStats]],
     rechazadas: int,
     hay_errores: bool,
     maestro: MaestroDivisas | None = None,
 ) -> None:
-    dias_ok = stats.processed_days - stats.failed_days
     logger.info("=" * 22 + " RESUMEN " + "=" * 22)
-    logger.info(f"Días leídos de xe.com: {dias_ok} de {stats.processed_days}")
-    if stats.failed_dates:
-        fechas = ", ".join(fmt_fecha(d) for d in stats.failed_dates[:5])
-        if len(stats.failed_dates) > 5:
-            fechas += f" y {len(stats.failed_dates) - 5} más"
-        logger.error(f"Días que fallaron: {fechas}")
-    logger.info(
-        f"Filas: nuevas {stats.inserted_rows}, existían {stats.existing_rows}, "
-        f"salteadas {stats.skipped_rows}"
-    )
+    for destino, stats in resultados:
+        dias_ok = stats.processed_days - stats.failed_days
+        logger.info(f"{destino.tabla}: días leídos de xe.com {dias_ok} de {stats.processed_days}")
+        logger.info(
+            f"{destino.tabla}: filas nuevas {stats.inserted_rows}, "
+            f"existían {stats.existing_rows}, salteadas {stats.skipped_rows}"
+        )
+        if stats.failed_dates:
+            fechas = ", ".join(fmt_fecha(d) for d in stats.failed_dates[:5])
+            if len(stats.failed_dates) > 5:
+                fechas += f" y {len(stats.failed_dates) - 5} más"
+            logger.error(f"{destino.tabla}: días que fallaron: {fechas}")
     if rechazadas:
         logger.error(f"Filas rechazadas por la base: {rechazadas}")
     if maestro and maestro.registrados:

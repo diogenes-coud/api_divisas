@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from time import sleep
 
+import mssql_python
 import requests
 
 from src.app.database.db import EXISTENTE, NUEVA, safe_execute_insert
@@ -46,17 +47,89 @@ MAX_LARGO_DIVISA = 50
 TIPO_COTIZACION = "REFERENCIAL"
 UNIDAD_REFERENCIA = 1
 
-INSERT_SQL = """
-INSERT INTO GJO_CCO.[dbo].[Divisas]
+
+@dataclass(frozen=True)
+class Destino:
+    """Tabla donde se guardan las cotizaciones y con qué base se consulta xe.com."""
+
+    tabla: str  # nombre fijo de TABLAS (nunca viene de un dato externo)
+    base: str | None  # None: USD antes del 16/11/2001 y ARS después (dbo.Divisas)
+    omitido: str  # la moneda base de la tabla: vale 1 y no se guarda
+
+
+DIVISAS = Destino("Divisas", None, "ARS")
+DIVISAS_USD = Destino("DivisasUSD", "USD", "USD")
+TABLAS = {"divisas": DIVISAS, "usd": DIVISAS_USD}
+
+
+def insert_sql(destino: Destino) -> str:
+    tabla = {"Divisas": "Divisas", "DivisasUSD": "DivisasUSD"}[destino.tabla]
+    return f"""
+INSERT INTO GJO_CCO.[dbo].[{tabla}]
     (Fecha, Fuente, Simbolo, Divisa, Compra, Venta, Promedio, DivisasMasterId,
      TipoCotizacion, MonedaReferencia, UnidadReferencia, CodigoMoneda)
 SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 WHERE NOT EXISTS (
     SELECT 1
-    FROM GJO_CCO.[dbo].[Divisas]
+    FROM GJO_CCO.[dbo].[{tabla}]
     WHERE Fecha = ? AND Fuente = ? AND Simbolo = ? AND Divisa = ?
 )
 """.strip()
+
+
+INSERT_SQL = insert_sql(DIVISAS)
+
+# SQL Server admite hasta 2100 parámetros por sentencia: 4 por fila + 5 fijos.
+FILAS_POR_LOTE = 400
+
+
+def insert_lote_sql(destino: Destino, filas: int) -> str:
+    """INSERT de varias filas del mismo día; no repite las que ya existen."""
+    tabla = {"Divisas": "Divisas", "DivisasUSD": "DivisasUSD"}[destino.tabla]
+    valores = ", ".join(["(?, ?, ?, ?)"] * filas)
+    return f"""
+INSERT INTO GJO_CCO.[dbo].[{tabla}]
+    (Fecha, Fuente, Simbolo, Divisa, Compra, Venta, Promedio, DivisasMasterId,
+     TipoCotizacion, MonedaReferencia, UnidadReferencia, CodigoMoneda)
+SELECT p.Fecha, p.Fuente, v.Simbolo, v.Divisa,
+       CAST(v.Valor AS DECIMAL(38, 26)), CAST(v.Valor AS DECIMAL(38, 26)),
+       CAST(v.Valor AS DECIMAL(38, 26)), v.Id, p.Tipo, p.Moneda, p.Unidad, v.Simbolo
+FROM (VALUES {valores}) AS v (Simbolo, Divisa, Valor, Id)
+CROSS JOIN (
+    SELECT CAST(? AS DATE) AS Fecha, CAST(? AS NVARCHAR(50)) AS Fuente,
+           CAST(? AS NVARCHAR(20)) AS Tipo, CAST(? AS NVARCHAR(10)) AS Moneda,
+           CAST(? AS INT) AS Unidad
+) AS p
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM GJO_CCO.[dbo].[{tabla}] AS t
+    WHERE t.Fecha = p.Fecha AND t.Fuente = p.Fuente
+      AND t.Simbolo = v.Simbolo AND t.Divisa = v.Divisa
+)
+""".strip()
+
+
+def _insertar_lote(
+    cursor,
+    destino: Destino,
+    day_str: str,
+    fuente: str,
+    base_currency: str,
+    filas: list[tuple[str, str, str, int | None]],
+) -> int:
+    """Inserta las filas (simbolo, divisa, valor, id) del día; devuelve cuántas eran nuevas.
+
+    Lanza mssql_python.Error si la base rechaza alguna: el error corta solo la
+    sentencia (no la transacción), así que se puede seguir fila por fila.
+    """
+    nuevas = 0
+    for i in range(0, len(filas), FILAS_POR_LOTE):
+        parte = filas[i : i + FILAS_POR_LOTE]
+        params = [valor for fila in parte for valor in fila]
+        params += [day_str, fuente, TIPO_COTIZACION, base_currency, UNIDAD_REFERENCIA]
+        cursor.execute(insert_lote_sql(destino, len(parte)), tuple(params))
+        nuevas += max(0, cursor.rowcount)
+    return nuevas
 
 
 def _resolve_base_currency(target_date: date, forced_currency: str | None = None) -> str:
@@ -102,9 +175,15 @@ def load_divisas_range(
     xe_url_template: str = DEFAULT_XE_URL,
     maestro: MaestroDivisas | None = None,
     dias_extra: list[date] | None = None,
+    destino: Destino = DIVISAS,
 ) -> LoadStats:
-    """Carga el rango día por día. Con maestro, mantiene dbo.DivisasMaster y registra
-    los eventos (alta, cambio de nombre, baja, reaparición, cambio de URL)."""
+    """Carga el rango día por día en destino.tabla. Con maestro, mantiene
+    dbo.DivisasMaster y registra los eventos (alta, cambio de nombre, baja,
+    reaparición, cambio de URL)."""
+    if destino.base:
+        from_currency = destino.base
+    sql_insert = insert_sql(destino)
+    omitido = destino.omitido
     cursor = conn.cursor()
     processed_days = 0
     inserted_rows = 0
@@ -149,14 +228,14 @@ def load_divisas_range(
         a_insertar: list[tuple[int, str, str, str]] = []
         for idx, row in enumerate(day_rows, start=1):
             symbol = row.symbol
-            if row.units_per_base == "0":
-                symbol = "ARS"
+            if row.units_per_base == "0" and omitido == "ARS":
+                symbol = "ARS"  # criterio histórico de dbo.Divisas
 
             rate = normalize_rate(row.base_per_unit)
             skip_reason = None
             dato_invalido = False
-            if symbol == "ARS":
-                skip_reason = "Simbolo ARS"
+            if symbol == omitido:
+                skip_reason = f"Simbolo {omitido} (moneda base)"
             elif rate == "Infinity":
                 skip_reason = "Cotizacion Infinity"
             elif not rate:
@@ -165,11 +244,10 @@ def load_divisas_range(
                 skip_reason = _motivo_dato_invalido(symbol, row.name, rate)
                 dato_invalido = skip_reason is not None
 
-            if symbol == "ARS" and maestro and base_currency == "ARS":
-                # La moneda base no se guarda en dbo.Divisas (vale 1), pero su serie de la
-                # maestra (usada por la vista DivisasUSD) se mantiene al día: si no, a los
-                # 30 días se daría de baja.
-                maestro.nombre_para(symbol, row.name, current_date)
+            if row.symbol == omitido == base_currency and maestro:
+                # La moneda base no se guarda en su tabla (vale 1), pero su serie de la
+                # maestra se mantiene al día: si no, a los 30 días se daría de baja.
+                maestro.nombre_para(row.symbol, row.name, current_date)
 
             if skip_reason is not None:
                 salteadas += 1
@@ -179,8 +257,8 @@ def load_divisas_range(
                 if dato_invalido:
                     # Dato inesperado de XE: siempre se avisa.
                     logger.warning(detalle)
-                elif log_skipped_rows and symbol != "ARS":
-                    # ARS es la moneda base: se saltea siempre, no hace falta avisarlo.
+                elif log_skipped_rows and symbol != omitido:
+                    # La moneda base se saltea siempre: no hace falta avisarlo.
                     logger.info(detalle)
                 continue
 
@@ -192,6 +270,20 @@ def load_divisas_range(
             # Antes de insertar: la relación exige que la serie exista con ese nombre,
             # y guardar() da el DivisasMasterId de las series nuevas.
             _informar_eventos(maestro.guardar(cursor))
+
+        # Primero todo el día en un solo INSERT (por la VPN, cada ida y vuelta a SQL
+        # Server cuesta ~50 ms). Si la base rechaza alguna fila, el día se repite fila
+        # por fila para saber cuál fue y guardar las demás.
+        filas_lote = [
+            (symbol, nombre, rate, maestro.id_de(symbol) if maestro else None)
+            for _idx, symbol, nombre, rate in a_insertar
+        ]
+        try:
+            nuevas = _insertar_lote(cursor, destino, day_str, fuente, base_currency, filas_lote)
+            existentes = len(filas_lote) - nuevas
+            a_insertar = []
+        except mssql_python.Error as exc:
+            logger.debug(f"{day_str}: el lote falló ({exc}); se inserta fila por fila")
 
         for idx, symbol, nombre, rate in a_insertar:
             params = (
@@ -212,7 +304,7 @@ def load_divisas_range(
                 symbol,
                 nombre,
             )
-            resultado = safe_execute_insert(cursor, INSERT_SQL, params, f"{day_str}:{idx}")
+            resultado = safe_execute_insert(cursor, sql_insert, params, f"{day_str}:{idx}")
             if resultado == NUEVA:
                 nuevas += 1
             elif resultado == EXISTENTE:

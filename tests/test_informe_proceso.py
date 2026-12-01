@@ -109,14 +109,44 @@ def test_sin_tabla_en_ningun_dia(monkeypatch):
 
 
 class _CursorFalso:
-    """Simula el INSERT ... WHERE NOT EXISTS: USD ya está, EUR es nueva, XXX la rechaza."""
+    """Simula el INSERT ... WHERE NOT EXISTS: USD ya está, EUR es nueva, XXX la rechaza.
+
+    Acepta el INSERT de una fila y el de todo el día (lote): un lote con XXX falla
+    entero, como en SQL Server. `ejecutados` guarda cada fila insertada con los
+    parámetros del INSERT de una fila; `lotes` cuenta los lotes que entraron.
+    """
 
     ejecutados: list[tuple[str, tuple]] = []
+    lotes: list[str] = []
 
     def __init__(self):
         self.rowcount = 0
 
     def execute(self, sql, params):
+        if "FROM (VALUES" in sql:
+            fecha, fuente, tipo, moneda, unidad = params[-5:]
+            filas = [params[i : i + 4] for i in range(0, len(params) - 5, 4)]
+            if any(f[0] == "XXX" for f in filas):
+                raise mssql_python.Error("Arithmetic overflow", "")
+            _CursorFalso.lotes.append(sql)
+            for sim, div, valor, id_ in filas:
+                fila = (
+                    fecha,
+                    fuente,
+                    sim,
+                    div,
+                    valor,
+                    valor,
+                    valor,
+                    id_,
+                    tipo,
+                    moneda,
+                    unidad,
+                    sim,
+                )
+                _CursorFalso.ejecutados.append((sql, fila))
+            self.rowcount = sum(1 for f in filas if f[0] != "USD")
+            return
         _CursorFalso.ejecutados.append((sql, params))
         simbolo = params[2]
         if simbolo == "XXX":
@@ -164,7 +194,7 @@ def test_conteos_del_dia_y_linea_del_log(monkeypatch, caplog):
 
     # Mismas columnas que DivisasBlue: tipo, moneda de referencia, unidad y código ISO.
     sql, params = next(e for e in _CursorFalso.ejecutados if e[1][2] == "EUR")
-    assert sql.count("?") == len(params)
+    assert sql.count("?") == len(params)  # el lote falló (XXX): se insertó fila por fila
     assert params[8:12] == ("REFERENCIAL", "ARS", 1, "EUR")
 
 
@@ -275,3 +305,49 @@ def test_la_moneda_base_mantiene_su_serie_en_la_maestra(monkeypatch):
     assert maestro.series["ARS"].ultima_fecha == dia  # no se dará de baja
     assert stats.skipped_rows == 1  # ARS no se inserta en Divisas
     assert not any(p[2] == "ARS" for _s, p in _CursorFalso.ejecutados if len(p) > 3)
+
+
+def test_divisas_usd_guarda_ars_y_omite_usd(monkeypatch):
+    dia = date(2026, 11, 30)
+    bases: list[str] = []
+
+    def fetch(lookup_date, from_currency, url_template, al_redirigir=None):
+        bases.append(from_currency)
+        return [
+            XeRow("USD", "Dólar estadounidense", "1", "1"),
+            XeRow("ARS", "Peso argentino", "1604.8", "0.000623"),
+            _fila("EUR", "1.093"),
+        ]
+
+    monkeypatch.setattr(job, "fetch_xe_rows", fetch)
+    _CursorFalso.ejecutados.clear()
+    _CursorFalso.lotes.clear()
+    stats = job.load_divisas_range(
+        _ConexionFalsa(),
+        dia,
+        dia,
+        from_currency="ARS",  # se ignora: DivisasUSD siempre consulta con base USD
+        retries_per_day=1,
+        sleep_between_dates_seconds=0,
+        destino=job.DIVISAS_USD,
+    )
+    assert bases == ["USD"]
+    assert len(_CursorFalso.lotes) == 1  # todo el día en un solo INSERT
+    assert (stats.inserted_rows, stats.skipped_rows) == (2, 1)  # ARS y EUR; USD es la base
+    insertadas = {p[2]: (sql, p) for sql, p in _CursorFalso.ejecutados}
+    assert set(insertadas) == {"ARS", "EUR"}
+    sql, params = insertadas["ARS"]
+    assert "[DivisasUSD]" in sql and "[Divisas]" not in sql
+    assert params[9] == "USD" and params[11] == "ARS"
+
+
+def test_insert_sql_solo_tablas_conocidas():
+    assert "[Divisas]" in job.insert_sql(job.DIVISAS)
+    assert "[DivisasUSD]" in job.insert_sql(job.DIVISAS_USD)
+    with pytest.raises(KeyError):
+        job.insert_sql(job.Destino("Otra; DROP TABLE x", "USD", "USD"))
+
+
+def test_lote_respeta_el_limite_de_parametros():
+    sql = job.insert_lote_sql(job.DIVISAS, job.FILAS_POR_LOTE)
+    assert sql.count("?") == 4 * job.FILAS_POR_LOTE + 5 <= 2100

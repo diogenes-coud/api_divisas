@@ -118,8 +118,14 @@ def calcular_faltantes(cargadas: set[date], desde: date, hasta: date) -> list[da
     return faltan
 
 
-def dias_faltantes(conn: Connection, desde: date, hasta: date) -> list[date]:
-    """Días sin ninguna cotización en dbo.Divisas entre desde y hasta.
+# Tablas de cotizaciones de XE (nombres fijos: nunca vienen de un dato externo).
+_TABLAS = {"Divisas": "Divisas", "DivisasUSD": "DivisasUSD"}
+
+
+def dias_faltantes(
+    conn: Connection, desde: date, hasta: date, tabla: str = "Divisas"
+) -> list[date]:
+    """Días sin ninguna cotización en la tabla (dbo.Divisas o dbo.DivisasUSD).
 
     xe.com tiene tabla todos los días (y si no, se usa la del día anterior), así que
     un día sin filas es un día que falló y quedó atrás de la última fecha cargada.
@@ -130,7 +136,8 @@ def dias_faltantes(conn: Connection, desde: date, hasta: date) -> list[date]:
     # en el peor caso pide un día que ya estaba (el INSERT no duplica) o encuentra el
     # hueco en la corrida siguiente.
     cursor.execute(
-        "SELECT DISTINCT Fecha FROM GJO_CCO.dbo.Divisas WITH (NOLOCK) WHERE Fecha BETWEEN ? AND ?",
+        f"SELECT DISTINCT Fecha FROM GJO_CCO.dbo.{_TABLAS[tabla]} WITH (NOLOCK) "
+        "WHERE Fecha BETWEEN ? AND ?",
         (desde, hasta),
     )
     cargadas = {
@@ -141,10 +148,10 @@ def dias_faltantes(conn: Connection, desde: date, hasta: date) -> list[date]:
     return calcular_faltantes(cargadas, desde, hasta)
 
 
-def get_last_divisas_date(conn: Connection) -> date | None:
-    sql = """
+def get_last_divisas_date(conn: Connection, tabla: str = "Divisas") -> date | None:
+    sql = f"""
     SELECT TOP (1) [Fecha]
-    FROM [GJO_CCO].[dbo].[Divisas]
+    FROM [GJO_CCO].[dbo].[{_TABLAS[tabla]}]
     ORDER BY [Fecha] DESC
     """.strip()
     cursor = conn.cursor()
