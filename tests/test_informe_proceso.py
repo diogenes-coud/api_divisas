@@ -212,3 +212,43 @@ def test_pantalla_corta_sin_traceback():
     texto = _FormatoPantalla().format(registro)
     assert "ERROR  Error general" in texto
     assert "Traceback" not in texto and texto.endswith("  (ver log)")
+
+
+def test_dias_faltantes_de_corridas_anteriores():
+    # Corrida del 10 al 12 en la que falló el 11: la última fecha es el 12.
+    cargadas = {date(2026, 11, 9), date(2026, 11, 10), date(2026, 11, 12)}
+    assert db.calcular_faltantes(cargadas, date(2026, 11, 9), date(2026, 11, 12)) == [
+        date(2026, 11, 11)
+    ]
+    assert db.calcular_faltantes(cargadas, date(2026, 11, 9), date(2026, 11, 10)) == []
+
+
+def test_el_hueco_se_carga_junto_con_el_rango(monkeypatch):
+    hueco, dia = date(2026, 11, 11), date(2026, 11, 13)
+    pedidas = _fetch_falso(monkeypatch, {hueco: [_fila("EUR")], dia: [_fila("EUR")]})
+    stats = job.load_divisas_range(
+        _ConexionFalsa(),
+        dia,
+        dia,
+        retries_per_day=1,
+        sleep_between_dates_seconds=0,
+        fallback_previous_days=0,
+        dias_extra=[hueco],
+    )
+    assert pedidas == [hueco, dia]  # primero el hueco, en orden de fecha
+    assert stats.processed_days == 2 and stats.inserted_rows == 2
+
+
+def test_solo_huecos_sin_dias_nuevos(monkeypatch):
+    # Base al día (rango vacío: desde > hasta) pero con un hueco atrás.
+    hueco = date(2026, 11, 11)
+    pedidas = _fetch_falso(monkeypatch, {hueco: [_fila("EUR")]})
+    stats = job.load_divisas_range(
+        _ConexionFalsa(),
+        date(2026, 11, 30),
+        date(2026, 11, 29),
+        retries_per_day=1,
+        sleep_between_dates_seconds=0,
+        dias_extra=[hueco],
+    )
+    assert pedidas == [hueco] and stats.processed_days == 1

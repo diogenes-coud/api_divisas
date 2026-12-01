@@ -157,10 +157,14 @@ Variables de entorno opcionales (tienen prioridad): `DB_SERVER`, `DB_DATABASE`
 - `FALLBACK_DIAS_ANTERIORES` (default `3`)
 - `LOG_FILAS_SALTADAS` (default `true`): informa cada fila salteada (Infinity o vacía). Las inválidas se avisan siempre y la ARS (moneda base) nunca
 - `AUTO_DESDE_ULTIMA_FECHA_DB` (default `true`)
+- `REVISAR_HUECOS_DIAS` (default `60`; `0` = no revisar)
 - `XE_URL` (plantilla de URL de la tabla de XE, con `{base}` y `{fecha}`; si falta se usa la de XE en español)
 
 Si `FECHA_INICIAL=base_datos` y `AUTO_DESDE_ULTIMA_FECHA_DB=true`, arranca desde el día
 siguiente a `MAX(Fecha)` de `GJO_CCO.dbo.Divisas`. Si `FECHA_FINAL=ayer`, termina en ayer.
+Además revisa los últimos `REVISAR_HUECOS_DIAS` días cargados: si falta alguno (un día que
+falló en una corrida de varios días y quedó atrás de la última fecha), lo vuelve a pedir
+y lo avisa (`Falta 1 día ya pasado: …`). Sin esto, ese día no se volvía a pedir nunca.
 
 Para reducir bloqueos/rate-limit de XE, se aplica una pausa entre fechas (`SLEEP_ENTRE_FECHAS_SEG`).
 

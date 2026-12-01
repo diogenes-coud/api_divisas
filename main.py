@@ -14,6 +14,7 @@ from src.app.config.loader import load_runtime_config
 from src.app.database.db import (
     connect,
     describir_error_sql,
+    dias_faltantes,
     get_last_divisas_date,
     insert_report,
     pista_conexion,
@@ -154,6 +155,7 @@ def main() -> int:
         )
         reintentos = max(1, args.reintentos) if args.reintentos else runtime_cfg.reintentos
 
+        huecos: list[date] = []
         if (
             start_date is None
             and runtime_cfg.usar_fecha_inicial_base_datos
@@ -163,6 +165,31 @@ def main() -> int:
             if last_date is not None:
                 start_date = last_date + timedelta(days=1)
                 logger.info(f"Última fecha cargada en la base: {fmt_fecha(last_date)}")
+                if runtime_cfg.revisar_huecos_dias:
+                    # Un día que falló en una corrida de varios días queda atrás de la
+                    # última fecha y no se volvería a pedir: se recupera acá.
+                    desde = last_date - timedelta(days=runtime_cfg.revisar_huecos_dias)
+                    try:
+                        huecos = dias_faltantes(conn, desde, last_date)
+                    except mssql_python.Error as exc:
+                        # Es una revisión extra: si la tabla está bloqueada, se sigue
+                        # con la carga normal y se revisa en la próxima corrida.
+                        conn.rollback()
+                        logger.warning(
+                            f"No se pudieron revisar los días faltantes: "
+                            f"{describir_error_sql(exc)}; se revisa en la próxima corrida"
+                        )
+                    if huecos:
+                        lista = ", ".join(fmt_fecha(d) for d in huecos[:5])
+                        mas = f" y {len(huecos) - 5} más" if len(huecos) > 5 else ""
+                        if len(huecos) == 1:
+                            aviso = f"Falta 1 día ya pasado: {lista}; se vuelve a pedir"
+                        else:
+                            aviso = (
+                                f"Faltan {len(huecos)} días ya pasados: {lista}{mas}; "
+                                "se vuelven a pedir"
+                            )
+                        logger.warning(aviso)
 
         if start_date is None:
             raise ValueError(
@@ -178,14 +205,17 @@ def main() -> int:
                 "No se pudo resolver FECHA_FINAL. Usá 'ayer' o una fecha explícita en config.txt"
             )
 
-        if end_date < start_date:
+        if end_date < start_date and not huecos:
             logger.info(f"Nada para cargar: la base ya está al día hasta {fmt_fecha(end_date)}")
             _guardar_marca_ok(base_dir, end_date)
             return 0
 
-        dias = (end_date - start_date).days + 1
+        dias = max(0, (end_date - start_date).days + 1)
         cuantos = f"{dias} {'día' if dias == 1 else 'días'}"
-        logger.info(f"Rango: {fmt_fecha(start_date)} a {fmt_fecha(end_date)} ({cuantos})")
+        if dias:
+            logger.info(f"Rango: {fmt_fecha(start_date)} a {fmt_fecha(end_date)} ({cuantos})")
+        if huecos:
+            logger.info(f"Días faltantes a recuperar: {len(huecos)}")
 
         stats = load_divisas_range(
             conn=conn,
@@ -198,6 +228,7 @@ def main() -> int:
             log_skipped_rows=runtime_cfg.log_filas_saltadas,
             xe_url_template=runtime_cfg.xe_url,
             maestro=maestro,
+            dias_extra=huecos,
         )
 
     errores_insert = _errores_de_insert()

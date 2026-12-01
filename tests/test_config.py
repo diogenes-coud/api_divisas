@@ -20,6 +20,12 @@ def test_valores_por_defecto(tmp_path):
     assert cfg.usar_fecha_inicial_base_datos and cfg.usar_fecha_final_ayer
     assert cfg.fecha_inicial is None and cfg.fecha_final is None
     assert cfg.reintentos == 3 and cfg.xe_url == DEFAULT_XE_URL
+    assert cfg.revisar_huecos_dias == 60
+
+
+def test_revisar_huecos_configurable(tmp_path):
+    cfg = load_runtime_config(_config(tmp_path, "REVISAR_HUECOS_DIAS=0\n"))
+    assert cfg.revisar_huecos_dias == 0
 
 
 def test_fechas_en_los_dos_formatos(tmp_path):
@@ -43,7 +49,13 @@ def test_xe_url_sin_marcadores_es_error(tmp_path):
 
 @pytest.mark.parametrize(
     "linea",
-    ["FROM_CURRENCY=EUR", "REINTENTOS=muchos", "FECHA_INICIAL=31-12-2026"],
+    [
+        "FROM_CURRENCY=EUR",
+        "REINTENTOS=muchos",
+        "FECHA_INICIAL=31-12-2026",
+        "REVISAR_HUECOS_DIAS=-1",
+        "REVISAR_HUECOS_DIAS=x",
+    ],
 )
 def test_valores_invalidos(tmp_path, linea):
     with pytest.raises(ValueError):

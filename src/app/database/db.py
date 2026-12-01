@@ -8,7 +8,7 @@ administrador. Esto permite que el proyecto sea portable.
 from __future__ import annotations
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import mssql_python
 
@@ -105,6 +105,40 @@ def safe_execute_insert(cursor, sql: str, params: tuple, row_ref: str | int) -> 
             }
         )
         return RECHAZADA
+
+
+def calcular_faltantes(cargadas: set[date], desde: date, hasta: date) -> list[date]:
+    """Días entre desde y hasta (inclusive) que no están en cargadas."""
+    faltan = []
+    dia = desde
+    while dia <= hasta:
+        if dia not in cargadas:
+            faltan.append(dia)
+        dia += timedelta(days=1)
+    return faltan
+
+
+def dias_faltantes(conn: Connection, desde: date, hasta: date) -> list[date]:
+    """Días sin ninguna cotización en dbo.Divisas entre desde y hasta.
+
+    xe.com tiene tabla todos los días (y si no, se usa la del día anterior), así que
+    un día sin filas es un día que falló y quedó atrás de la última fecha cargada.
+    """
+    cursor = conn.cursor()
+    # NOLOCK justificado (MSS-012): otra sesión bloquea dbo.Divisas a ratos y esta
+    # consulta tardaba de 2 a 48 s (con NOLOCK, 3 a 5 s). Tolera lecturas inconsistentes:
+    # en el peor caso pide un día que ya estaba (el INSERT no duplica) o encuentra el
+    # hueco en la corrida siguiente.
+    cursor.execute(
+        "SELECT DISTINCT Fecha FROM GJO_CCO.dbo.Divisas WITH (NOLOCK) WHERE Fecha BETWEEN ? AND ?",
+        (desde, hasta),
+    )
+    cargadas = {
+        r[0] if isinstance(r[0], date) else date.fromisoformat(str(r[0])[:10])
+        for r in cursor.fetchall()
+    }
+    cursor.close()
+    return calcular_faltantes(cargadas, desde, hasta)
 
 
 def get_last_divisas_date(conn: Connection) -> date | None:

@@ -20,6 +20,7 @@ class RuntimeConfig:
     log_filas_saltadas: bool
     auto_desde_ultima_fecha_db: bool
     xe_url: str
+    revisar_huecos_dias: int = 60
 
 
 def _to_bool(raw: str | None, default: bool) -> bool:
@@ -98,6 +99,14 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
 
     log_filas_saltadas = _to_bool(data.get("LOG_FILAS_SALTADAS"), True)
 
+    huecos_raw = data.get("REVISAR_HUECOS_DIAS", "60").strip() or "60"
+    try:
+        revisar_huecos_dias = int(huecos_raw)
+    except ValueError as exc:
+        raise ValueError("REVISAR_HUECOS_DIAS debe ser entero") from exc
+    if revisar_huecos_dias < 0:
+        raise ValueError("REVISAR_HUECOS_DIAS no puede ser negativo")
+
     fecha_inicial_raw = data.get("FECHA_INICIAL", "base_datos")
     fecha_final_raw = data.get("FECHA_FINAL", "ayer")
 
@@ -127,4 +136,5 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
         log_filas_saltadas=log_filas_saltadas,
         auto_desde_ultima_fecha_db=_to_bool(data.get("AUTO_DESDE_ULTIMA_FECHA_DB"), True),
         xe_url=xe_url,
+        revisar_huecos_dias=revisar_huecos_dias,
     )

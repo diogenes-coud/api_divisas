@@ -1,6 +1,7 @@
 # Configuración runtime de api_divisas
 # Si FECHA_INICIAL está vacía y AUTO_DESDE_ULTIMA_FECHA_DB=true,
-# el proceso arranca desde (MAX(Fecha) + 1 día) en GJO_CCO.dbo.Divisas.
+# el proceso arranca desde (MAX(Fecha) + 1 día) en GJO_CCO.dbo.Divisas
+# (más los días que falten en los últimos REVISAR_HUECOS_DIAS días).
 
 FECHA_INICIAL=base_datos
 FECHA_FINAL=ayer
@@ -10,6 +11,9 @@ SLEEP_ENTRE_FECHAS_SEG=1
 FALLBACK_DIAS_ANTERIORES=30
 LOG_FILAS_SALTADAS=true
 AUTO_DESDE_ULTIMA_FECHA_DB=true
+# Antes de cargar, revisa si falta algún día en los últimos N días cargados (un día que
+# falló en una corrida de varios días) y lo vuelve a pedir. 0 = no revisar.
+REVISAR_HUECOS_DIAS=60
 
 # URL de la tabla diaria de XE. Marcadores: {base} (ARS/USD) y {fecha} (yyyy-mm-dd).
 # Si se borra esta línea se usa el mismo valor por defecto del código.

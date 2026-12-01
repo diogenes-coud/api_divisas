@@ -101,6 +101,7 @@ def load_divisas_range(
     log_skipped_rows: bool = True,
     xe_url_template: str = DEFAULT_XE_URL,
     maestro: MaestroDivisas | None = None,
+    dias_extra: list[date] | None = None,
 ) -> LoadStats:
     """Carga el rango día por día. Con maestro, mantiene dbo.DivisasMaster y registra
     los eventos (alta, cambio de nombre, baja, reaparición, cambio de URL)."""
@@ -113,7 +114,9 @@ def load_divisas_range(
     failed_dates: list[date] = []
 
     logger.info(encabezado_dias())
-    for current_date in iter_dates(start_date, end_date):
+    # dias_extra: días faltantes anteriores al rango (huecos de corridas previas).
+    fechas = sorted(set(dias_extra or []) | set(iter_dates(start_date, end_date)))
+    for current_date in fechas:
         processed_days += 1
         day_str = current_date.strftime("%Y-%m-%d")
         base_currency = _resolve_base_currency(current_date, from_currency)

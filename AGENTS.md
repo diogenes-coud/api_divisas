@@ -31,7 +31,8 @@ con una excepción registrada en el lock.
 - **Qué es:** descarga la tabla diaria de cotizaciones de xe.com (base ARS, o USD antes
   de 2001-11-16) y la inserta en `GJO_CCO.dbo.Divisas` (SQL Server), sin duplicar
   (`WHERE NOT EXISTS` por Fecha, Fuente, Simbolo, Divisa). Por defecto carga desde el
-  día siguiente a la última fecha de la tabla hasta ayer.
+  día siguiente a la última fecha de la tabla hasta ayer, más los días que falten en los
+  últimos `REVISAR_HUECOS_DIAS` (60) días cargados.
 - **Stack:** Python 3.13 portable (`python\`), mssql-python, requests, beautifulsoup4,
   SQL Server.
 - **Ejecutar:** `P3_ejecutar.bat [desde] [hasta]` (fechas `dd/mm/aaaa`;

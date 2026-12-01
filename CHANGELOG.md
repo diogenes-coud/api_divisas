@@ -3,6 +3,20 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.7.0] - 2026-12-01
+
+### Corregido
+- Hueco silencioso: si en una corrida de varios días fallaba uno del medio (por ejemplo
+  el 11 en una carga del 10 al 12), la siguiente arrancaba después del 12 y ese día no se
+  volvía a pedir nunca. Ahora cada corrida revisa los últimos `REVISAR_HUECOS_DIAS` días
+  cargados (60 por defecto, en `config.txt`) y vuelve a pedir los que falten, con aviso.
+  Si la revisión no puede leer la tabla, avisa y sigue con la carga normal.
+
+### Notas
+- La revisión lee con `NOLOCK` (justificado, MSS-012): otra sesión bloquea `dbo.Divisas`
+  a ratos y la consulta tardaba de 2 a 48 s; ahora tarda unos 3 s.
+- Hoy no hay días faltantes en ningún punto de la historia (1995-2026).
+
 ## [1.6.0] - 2026-11-30
 
 ### Agregado
