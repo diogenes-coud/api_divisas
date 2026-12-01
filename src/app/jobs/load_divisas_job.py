@@ -372,6 +372,10 @@ def _descargar_dia(
             except (requests.RequestException, ValueError) as exc:
                 # Cualquier otro error es de programación y corta la corrida.
                 motivo = describir_error(exc)
+                if not es_falla_de_acceso(exc):
+                    # xe.com respondió bien pero ese día no tiene tabla (fin de semana,
+                    # feriado): reintentar el mismo día no cambia nada; se pasa al anterior.
+                    break
                 if es_falla_de_acceso(exc):
                     if attempt == retries:
                         return (

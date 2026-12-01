@@ -3,6 +3,14 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.10.1] - 2026-12-01
+
+### Corregido
+- Cuando xe.com responde sin tabla (fin de semana, feriado) se pasa directo al día
+  anterior: antes se reintentaba el mismo día 3 veces con pausas (~20 s por día sin
+  tabla). Los reintentos quedan para las fallas de acceso. La carga de la historia de
+  `DivisasUSD` baja de unas 28 h a unas 11 h.
+
 ## [1.10.0] - 2026-12-01
 
 ### Cambiado

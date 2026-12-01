@@ -102,6 +102,14 @@ def test_sin_tabla_usa_el_dia_anterior(monkeypatch):
     assert usada == anterior and len(filas) == 1 and error == ""
 
 
+def test_sin_tabla_no_reintenta_el_mismo_dia(monkeypatch):
+    # Fin de semana: la página responde sin tabla; se pasa al día anterior sin reintentos.
+    dia, anterior = date(2026, 11, 29), date(2026, 11, 28)
+    pedidas = _fetch_falso(monkeypatch, {anterior: [_fila("USD")]})
+    job._descargar_dia(dia, "ARS", 3, 0, 30, "u")
+    assert pedidas == [dia, anterior]
+
+
 def test_sin_tabla_en_ningun_dia(monkeypatch):
     _fetch_falso(monkeypatch, {})
     filas, _usada, error = job._descargar_dia(date(2026, 11, 29), "ARS", 1, 0, 2, "u")
