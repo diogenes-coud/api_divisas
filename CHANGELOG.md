@@ -3,6 +3,25 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.5.0] - 2026-11-30
+
+### Agregado
+- `dbo.Divisas` tiene las mismas columnas que `dbo.DivisasBlue`: `TipoCotizacion`
+  ('REFERENCIAL'), `MonedaReferencia`, `UnidadReferencia` (1) y `CodigoMoneda` (= Simbolo).
+  Scripts `sql` 05 (creación) y 06 (reversión).
+- `MonedaReferencia` deja explícito algo que la tabla no decía: hasta el 15/11/2001 los
+  valores están en USD (xe.com con base USD; el USD vale 1) y desde el 16/11/2001 en ARS.
+
+### Cambiado
+- Cada INSERT completa las columnas nuevas; `MonedaReferencia` es la base de la consulta.
+- Las series de XE en `DivisasMaster` tienen `TipoCotizacion = 'REFERENCIAL'` (antes NULL).
+
+### Datos
+- 1.515.784 filas en ARS y 177.504 en USD; sin cambios en cantidad ni valores.
+- La precisión `decimal(38,26)` alcanza: VEF y ZWD (~1e-10) guardan unas 16 cifras. Solo
+  LUNA entre jun-2022 y may-2023 queda en 0 (326 días) o con pocas cifras (28): xe.com la
+  publicaba a ~1e-39 ARS (~1e-41 USD), que no entra en ningún DECIMAL de SQL Server.
+
 ## [1.4.0] - 2026-11-30
 
 ### Agregado

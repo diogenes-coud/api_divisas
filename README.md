@@ -87,6 +87,11 @@ DivisasEvent.sql`; reversión en `- 02`):
   en la maestra y SQL Server lo cambia en **toda** la historia de `dbo.Divisas`.
 - **Id en cada fila**: `dbo.Divisas.DivisasMasterId` (obligatorio, con relación e índice
   `DivisasMasterId, Fecha`), igual que `dbo.DivisasBlue` (script `- 03`; reversión `- 04`).
+- **Mismas columnas que `dbo.DivisasBlue`** (script `- 05`; reversión `- 06`):
+  `TipoCotizacion` = 'REFERENCIAL', `UnidadReferencia` = 1, `CodigoMoneda` = Simbolo y
+  `MonedaReferencia`: **USD hasta el 15/11/2001** (xe.com con base USD) y **ARS desde el
+  16/11/2001**. Para comparar valores a través de esa fecha hay que tenerlo en cuenta.
+  La precisión es `decimal(38,26)` (DivisasBlue usa 22,10) por VEF, ZWD y criptomonedas.
 - **`dbo.DivisasEvent`**: solo hechos importantes, no errores:
 
 | Tipo | Cuándo |

@@ -50,7 +50,9 @@ con una excepción registrada en el lock.
   reaparición, cambio de URL). Son **compartidas con api_blue**: no cambiar su estructura
   sin coordinar. `dbo.Divisas` se relaciona por (Fuente, Simbolo, Divisa) con
   `ON UPDATE CASCADE`: los nombres se cambian en la maestra, nunca en `Divisas`. Cada
-  fila guarda además `DivisasMasterId` (obligatorio), simétrica con `DivisasBlue`. Los
+  fila guarda además `DivisasMasterId` (obligatorio) y las mismas columnas que
+  `DivisasBlue` (`TipoCotizacion`, `MonedaReferencia` USD hasta 15/11/2001 y ARS desde
+  16/11/2001, `UnidadReferencia`, `CodigoMoneda`). Los
   cambios de base van como scripts numerados en `sql\` (SQL-003).
 
 - **100 % portable** (2026-11-30): todo corre con el Python de `python\` (se arma con

@@ -245,7 +245,7 @@ class MaestroDivisas:
                         (Fuente, Simbolo, TipoCotizacion, Divisa,
                          FechaDesde, FechaHasta, UltimaFecha)
                     OUTPUT INSERTED.DivisasMasterId
-                    VALUES (?, ?, NULL, ?, ?, ?, ?)
+                    VALUES (?, ?, N'REFERENCIAL', ?, ?, ?, ?)
                     """,
                     (
                         self.fuente,

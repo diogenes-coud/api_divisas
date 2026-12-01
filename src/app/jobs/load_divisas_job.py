@@ -41,10 +41,16 @@ MAX_DIGITOS_ENTEROS = 38 - 26
 MAX_LARGO_SIMBOLO = 10
 MAX_LARGO_DIVISA = 50
 
+# xe.com publica un valor medio de referencia (no compra/venta), por 1 unidad, en la
+# moneda base de la consulta (MonedaReferencia). Mismas columnas que dbo.DivisasBlue.
+TIPO_COTIZACION = "REFERENCIAL"
+UNIDAD_REFERENCIA = 1
+
 INSERT_SQL = """
 INSERT INTO GJO_CCO.[dbo].[Divisas]
-    (Fecha, Fuente, Simbolo, Divisa, Compra, Venta, Promedio, DivisasMasterId)
-SELECT ?, ?, ?, ?, ?, ?, ?, ?
+    (Fecha, Fuente, Simbolo, Divisa, Compra, Venta, Promedio, DivisasMasterId,
+     TipoCotizacion, MonedaReferencia, UnidadReferencia, CodigoMoneda)
+SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 WHERE NOT EXISTS (
     SELECT 1
     FROM GJO_CCO.[dbo].[Divisas]
@@ -188,6 +194,10 @@ def load_divisas_range(
                 rate,
                 rate,
                 maestro.id_de(symbol) if maestro else None,
+                TIPO_COTIZACION,
+                base_currency,
+                UNIDAD_REFERENCIA,
+                symbol,  # CodigoMoneda: en xe.com el símbolo es el código ISO
                 day_str,
                 fuente,
                 symbol,

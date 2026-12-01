@@ -111,10 +111,13 @@ def test_sin_tabla_en_ningun_dia(monkeypatch):
 class _CursorFalso:
     """Simula el INSERT ... WHERE NOT EXISTS: USD ya está, EUR es nueva, XXX la rechaza."""
 
+    ejecutados: list[tuple[str, tuple]] = []
+
     def __init__(self):
         self.rowcount = 0
 
-    def execute(self, _sql, params):
+    def execute(self, sql, params):
+        _CursorFalso.ejecutados.append((sql, params))
         simbolo = params[2]
         if simbolo == "XXX":
             raise mssql_python.Error("Arithmetic overflow", "")
@@ -158,6 +161,11 @@ def test_conteos_del_dia_y_linea_del_log(monkeypatch, caplog):
     assert any(m.startswith("30/11/2026  FALLÓ        xe.com respondió HTTP 403") for m in mensajes)
     assert not any("ARS" in m for m in mensajes)  # la moneda base no se informa
     assert all(len(m) < 90 for m in mensajes)
+
+    # Mismas columnas que DivisasBlue: tipo, moneda de referencia, unidad y código ISO.
+    sql, params = next(e for e in _CursorFalso.ejecutados if e[1][2] == "EUR")
+    assert sql.count("?") == len(params)
+    assert params[8:12] == ("REFERENCIAL", "ARS", 1, "EUR")
 
 
 def test_columnas_alineadas_bajo_el_encabezado():
