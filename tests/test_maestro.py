@@ -2,6 +2,8 @@
 
 from datetime import date, timedelta
 
+import pytest
+
 from src.app.database.maestro import (
     DETALLE_URL_REDIRECCION,
     MaestroDivisas,
@@ -129,3 +131,13 @@ def test_guardar_escribe_series_y_eventos_con_su_id():
     # Una segunda vez no escribe nada: quedó todo guardado.
     cur2 = _CursorFalso()
     assert m.guardar(cur2) == [] and cur2.sql == []
+
+
+def test_id_de_la_serie_para_el_insert():
+    m = _maestro(_serie(id=7))
+    m.nombre_para("XCG", "Florín caribeño", HOY)
+    assert m.id_de("USD") == 7
+    with pytest.raises(ValueError, match="todavía no se guardó"):
+        m.id_de("XCG")  # nueva: el id lo da guardar()
+    m.guardar(_CursorFalso())
+    assert m.id_de("XCG") == 99

@@ -85,6 +85,8 @@ DivisasEvent.sql`; reversión en `- 02`):
 - **Cascada**: `dbo.Divisas` se relaciona con la maestra por (`Fuente`, `Simbolo`,
   `Divisa`) con `ON UPDATE CASCADE`. Si xe.com cambia el nombre de una divisa, se cambia
   en la maestra y SQL Server lo cambia en **toda** la historia de `dbo.Divisas`.
+- **Id en cada fila**: `dbo.Divisas.DivisasMasterId` (obligatorio, con relación e índice
+  `DivisasMasterId, Fecha`), igual que `dbo.DivisasBlue` (script `- 03`; reversión `- 04`).
 - **`dbo.DivisasEvent`**: solo hechos importantes, no errores:
 
 | Tipo | Cuándo |
@@ -103,6 +105,10 @@ Consultas útiles:
 
 ```sql
 SELECT * FROM GJO_CCO.dbo.DivisasMaster WHERE Fuente = N'XE' AND FechaHasta IS NULL;
+SELECT d.Fecha, m.Simbolo, m.Divisa, d.Promedio
+FROM GJO_CCO.dbo.Divisas AS d JOIN GJO_CCO.dbo.DivisasMaster AS m
+  ON m.DivisasMasterId = d.DivisasMasterId
+WHERE m.Simbolo = N'USD' ORDER BY d.Fecha DESC;
 SELECT TOP (50) * FROM GJO_CCO.dbo.DivisasEvent ORDER BY Fecha DESC, DivisasEventId DESC;
 ```
 

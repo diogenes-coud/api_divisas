@@ -2,7 +2,8 @@
 
 La maestra tiene una fila por divisa (Fuente + Simbolo) con su nombre actual. dbo.Divisas
 se relaciona con ella por (Fuente, Simbolo, Divisa) con ON UPDATE CASCADE: cambiar el
-nombre en la maestra lo cambia en toda la tabla. Las tablas se crean con
+nombre en la maestra lo cambia en toda la tabla. Además cada fila guarda DivisasMasterId
+(igual que dbo.DivisasBlue; sql/20261130 - 03). Las tablas se crean con
 sql/20261130 - 01 Crea DivisasMaster y DivisasEvent.sql y son compartidas con api_blue.
 
 Eventos (solo hechos importantes, no errores):
@@ -130,6 +131,13 @@ class MaestroDivisas:
             serie.fecha_desde = fecha
             serie.cambiada = True
         return serie.divisa
+
+    def id_de(self, simbolo: str) -> int:
+        """DivisasMasterId de la serie (dbo.Divisas lo exige en cada fila). Después de guardar()."""
+        serie = self.series[simbolo]
+        if serie.id is None:
+            raise ValueError(f"la serie {simbolo} todavía no se guardó en DivisasMaster")
+        return serie.id
 
     def cerrar_bajas(self) -> None:
         """Baja de las divisas vigentes con más de DIAS_BAJA días sin cotización.

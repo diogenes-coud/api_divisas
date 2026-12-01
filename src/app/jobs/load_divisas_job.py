@@ -42,8 +42,9 @@ MAX_LARGO_SIMBOLO = 10
 MAX_LARGO_DIVISA = 50
 
 INSERT_SQL = """
-INSERT INTO GJO_CCO.[dbo].[Divisas] (Fecha, Fuente, Simbolo, Divisa, Compra, Venta, Promedio)
-SELECT ?, ?, ?, ?, ?, ?, ?
+INSERT INTO GJO_CCO.[dbo].[Divisas]
+    (Fecha, Fuente, Simbolo, Divisa, Compra, Venta, Promedio, DivisasMasterId)
+SELECT ?, ?, ?, ?, ?, ?, ?, ?
 WHERE NOT EXISTS (
     SELECT 1
     FROM GJO_CCO.[dbo].[Divisas]
@@ -173,7 +174,8 @@ def load_divisas_range(
             a_insertar.append((idx, symbol, nombre, rate))
 
         if maestro:
-            # Antes de insertar: la relación exige que la serie exista con ese nombre.
+            # Antes de insertar: la relación exige que la serie exista con ese nombre,
+            # y guardar() da el DivisasMasterId de las series nuevas.
             _informar_eventos(maestro.guardar(cursor))
 
         for idx, symbol, nombre, rate in a_insertar:
@@ -185,6 +187,7 @@ def load_divisas_range(
                 rate,
                 rate,
                 rate,
+                maestro.id_de(symbol) if maestro else None,
                 day_str,
                 fuente,
                 symbol,

@@ -3,6 +3,21 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.4.0] - 2026-11-30
+
+### Agregado
+- `dbo.Divisas.DivisasMasterId` (`INT NOT NULL`): cada fila apunta a su serie de la
+  maestra por id, igual que `dbo.DivisasBlue`. Relación `FK_Divisas_DivisasMasterId` e
+  índice `IX_Divisas_DivisasMasterId (DivisasMasterId, Fecha)`. Scripts `sql\` 03
+  (creación) y 04 (reversión).
+
+### Cambiado
+- Cada INSERT guarda el `DivisasMasterId` de la serie.
+
+### Datos
+- Las 1.693.288 filas existentes recibieron su id por (Fuente, Simbolo); sin cambios en
+  cantidad ni valores.
+
 ## [1.3.0] - 2026-11-30
 
 ### Agregado
