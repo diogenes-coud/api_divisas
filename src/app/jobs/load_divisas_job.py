@@ -54,11 +54,12 @@ class Destino:
 
     tabla: str  # nombre fijo de TABLAS (nunca viene de un dato externo)
     base: str | None  # None: USD antes del 16/11/2001 y ARS después (dbo.Divisas)
-    omitido: str  # la moneda base de la tabla: vale 1 y no se guarda
 
 
-DIVISAS = Destino("Divisas", None, "ARS")
-DIVISAS_USD = Destino("DivisasUSD", "USD", "USD")
+# La moneda base de cada tabla también se guarda (vale 1, como la publica xe.com):
+# es redundante, pero deja cada día completo (decisión del dueño, 01/12/2026).
+DIVISAS = Destino("Divisas", None)
+DIVISAS_USD = Destino("DivisasUSD", "USD")
 TABLAS = {"divisas": DIVISAS, "usd": DIVISAS_USD}
 
 
@@ -183,7 +184,6 @@ def load_divisas_range(
     if destino.base:
         from_currency = destino.base
     sql_insert = insert_sql(destino)
-    omitido = destino.omitido
     cursor = conn.cursor()
     processed_days = 0
     inserted_rows = 0
@@ -228,14 +228,13 @@ def load_divisas_range(
         a_insertar: list[tuple[int, str, str, str]] = []
         for idx, row in enumerate(day_rows, start=1):
             symbol = row.symbol
-            if row.units_per_base == "0" and omitido == "ARS":
-                symbol = "ARS"  # criterio histórico de dbo.Divisas
-
             rate = normalize_rate(row.base_per_unit)
             skip_reason = None
             dato_invalido = False
-            if symbol == omitido:
-                skip_reason = f"Simbolo {omitido} (moneda base)"
+            if row.units_per_base == "0":
+                # Sin unidades por moneda base: no es una cotización (criterio histórico;
+                # antes se rotulaba como ARS y se salteaba igual).
+                skip_reason = "unidades por moneda base = 0"
             elif rate == "Infinity":
                 skip_reason = "Cotizacion Infinity"
             elif not rate:
@@ -243,11 +242,6 @@ def load_divisas_range(
             else:
                 skip_reason = _motivo_dato_invalido(symbol, row.name, rate)
                 dato_invalido = skip_reason is not None
-
-            if row.symbol == omitido == base_currency and maestro:
-                # La moneda base no se guarda en su tabla (vale 1), pero su serie de la
-                # maestra se mantiene al día: si no, a los 30 días se daría de baja.
-                maestro.nombre_para(row.symbol, row.name, current_date)
 
             if skip_reason is not None:
                 salteadas += 1
@@ -257,8 +251,7 @@ def load_divisas_range(
                 if dato_invalido:
                     # Dato inesperado de XE: siempre se avisa.
                     logger.warning(detalle)
-                elif log_skipped_rows and symbol != omitido:
-                    # La moneda base se saltea siempre: no hace falta avisarlo.
+                elif log_skipped_rows:
                     logger.info(detalle)
                 continue
 

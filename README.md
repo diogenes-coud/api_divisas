@@ -95,8 +95,11 @@ DivisasEvent.sql`; reversión en `- 02`):
 - **Tabla `dbo.DivisasUSD`** (script `- 11`; reversión `- 12`; reemplaza a la vista de los
   scripts 07 y 09): las cotizaciones **tal como las publica xe.com con base USD**, cargadas
   por el programa (no calculadas). Mismas columnas y relaciones que `dbo.Divisas`;
-  incluye ARS y no guarda USD (la moneda base, vale 1). Cada corrida carga las dos tablas
+  incluye ARS y también USD = 1. Cada corrida carga las dos tablas
   (`--tabla divisas|usd|ambas`). Historia: `main.py --tabla usd --fecha-inicial 16/11/1995`.
+- **Moneda base con valor 1**: cada tabla guarda también su moneda base (ARS = 1 en
+  `Divisas` desde el 16/11/2001; USD = 1 en `DivisasUSD`). Es redundante, pero cada día
+  queda completo (script `- 13`; reversión `- 14`).
 - xe.com ya no muestra en sus tablas históricas RUB, IRR, CUP, KPW, BYN, CUC ni SYP:
   `dbo.Divisas` es la única copia de esas cotizaciones. No borrarlas.
 - **`dbo.DivisasEvent`**: solo hechos importantes, no errores:

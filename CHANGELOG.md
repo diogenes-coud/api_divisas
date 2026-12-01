@@ -3,6 +3,19 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.10.0] - 2026-12-01
+
+### Cambiado
+- Cada tabla guarda también su moneda base con valor 1, tal como la publica xe.com
+  (pedido del dueño: redundante, pero deja cada día completo): ARS en `dbo.Divisas`
+  (desde el 16/11/2001; antes la base era USD y el USD = 1 ya estaba) y USD en
+  `dbo.DivisasUSD`. Script `sql` 13 para las fechas anteriores (reversión: 14).
+- Las filas con "unidades por moneda base = 0" se siguen salteando, pero ya no se
+  rotulan como ARS.
+
+### Datos
+- `dbo.Divisas`: 9.146 filas de ARS = 1 (16/11/2001 a 30/11/2026), serie id 311.
+
 ## [1.9.1] - 2026-12-01
 
 Es la versión de la tabla `dbo.DivisasUSD` (los cambios de abajo, anotados como 1.9.0).

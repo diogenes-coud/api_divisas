@@ -167,7 +167,14 @@ class _ConexionFalsa:
 
 def test_conteos_del_dia_y_linea_del_log(monkeypatch, caplog):
     dia = date(2026, 11, 29)
-    filas = [_fila("USD"), _fila("EUR"), _fila("XXX"), _fila("ARS"), _fila("BTC", "abc")]
+    filas = [
+        _fila("USD"),
+        _fila("EUR"),
+        _fila("XXX"),
+        XeRow("ARS", "Peso argentino", "1", "1"),
+        XeRow("ZZZ", "Sin unidades", "0", "5"),
+        _fila("BTC", "abc"),
+    ]
     _fetch_falso(monkeypatch, {dia: filas, date(2026, 11, 30): _http_error(403)})
     db.insert_report.clear()
 
@@ -180,16 +187,17 @@ def test_conteos_del_dia_y_linea_del_log(monkeypatch, caplog):
             sleep_between_dates_seconds=0,
         )
 
-    assert (stats.inserted_rows, stats.existing_rows, stats.rejected_rows) == (1, 1, 1)
-    assert stats.skipped_rows == 2  # ARS (moneda base) y BTC (cotización no numérica)
+    assert (stats.inserted_rows, stats.existing_rows, stats.rejected_rows) == (2, 1, 1)
+    assert stats.skipped_rows == 2  # ZZZ (unidades 0) y BTC (cotización no numérica)
     assert stats.failed_dates == (date(2026, 11, 30),)
 
     mensajes = [r.getMessage() for r in caplog.records]
     assert mensajes[0] == encabezado_dias()
     fila = next(m for m in mensajes if m.startswith("29/11/2026  CON ERRORES"))
-    assert fila.split()[3:] == ["5", "1", "1", "2", "1"]  # leídas nuevas existían salt. rech.
+    assert fila.split()[3:] == ["6", "2", "1", "2", "1"]  # leídas nuevas existían salt. rech.
     assert any(m.startswith("30/11/2026  FALLÓ        xe.com respondió HTTP 403") for m in mensajes)
-    assert not any("ARS" in m for m in mensajes)  # la moneda base no se informa
+    # La moneda base se guarda (vale 1): redundante, pero completa el día.
+    assert any(p[2] == "ARS" and p[6] == "1" for _s, p in _CursorFalso.ejecutados)
     assert all(len(m) < 90 for m in mensajes)
 
     # Mismas columnas que DivisasBlue: tipo, moneda de referencia, unidad y código ISO.
@@ -303,11 +311,11 @@ def test_la_moneda_base_mantiene_su_serie_en_la_maestra(monkeypatch):
         maestro=maestro,
     )
     assert maestro.series["ARS"].ultima_fecha == dia  # no se dará de baja
-    assert stats.skipped_rows == 1  # ARS no se inserta en Divisas
-    assert not any(p[2] == "ARS" for _s, p in _CursorFalso.ejecutados if len(p) > 3)
+    assert stats.skipped_rows == 0  # ARS se guarda en Divisas con valor 1
+    assert any(p[2] == "ARS" for _s, p in _CursorFalso.ejecutados)
 
 
-def test_divisas_usd_guarda_ars_y_omite_usd(monkeypatch):
+def test_divisas_usd_guarda_ars_y_usd(monkeypatch):
     dia = date(2026, 11, 30)
     bases: list[str] = []
 
@@ -333,9 +341,11 @@ def test_divisas_usd_guarda_ars_y_omite_usd(monkeypatch):
     )
     assert bases == ["USD"]
     assert len(_CursorFalso.lotes) == 1  # todo el día en un solo INSERT
-    assert (stats.inserted_rows, stats.skipped_rows) == (2, 1)  # ARS y EUR; USD es la base
+    # El cursor falso da USD como existente: ARS y EUR nuevas, ninguna salteada.
+    assert (stats.inserted_rows, stats.existing_rows, stats.skipped_rows) == (2, 1, 0)
     insertadas = {p[2]: (sql, p) for sql, p in _CursorFalso.ejecutados}
-    assert set(insertadas) == {"ARS", "EUR"}
+    assert set(insertadas) == {"ARS", "EUR", "USD"}
+    assert insertadas["USD"][1][6] == "1"  # la moneda base, como la publica xe.com
     sql, params = insertadas["ARS"]
     assert "[DivisasUSD]" in sql and "[Divisas]" not in sql
     assert params[9] == "USD" and params[11] == "ARS"
@@ -345,7 +355,7 @@ def test_insert_sql_solo_tablas_conocidas():
     assert "[Divisas]" in job.insert_sql(job.DIVISAS)
     assert "[DivisasUSD]" in job.insert_sql(job.DIVISAS_USD)
     with pytest.raises(KeyError):
-        job.insert_sql(job.Destino("Otra; DROP TABLE x", "USD", "USD"))
+        job.insert_sql(job.Destino("Otra; DROP TABLE x", "USD"))
 
 
 def test_lote_respeta_el_limite_de_parametros():

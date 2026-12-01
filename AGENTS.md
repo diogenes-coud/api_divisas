@@ -56,7 +56,8 @@ con una excepción registrada en el lock.
   `DivisasBlue` (`TipoCotizacion`, `MonedaReferencia` USD hasta 15/11/2001 y ARS desde
   16/11/2001, `UnidadReferencia`, `CodigoMoneda`). La tabla `dbo.DivisasUSD` guarda lo
   que publica xe.com con base USD (dato original, no calculado), con la misma estructura;
-  cada corrida carga las dos tablas (`--tabla`). xe.com ya no publica RUB, IRR, CUP, KPW, BYN, CUC ni SYP en su
+  cada corrida carga las dos tablas (`--tabla`). Cada tabla guarda también su moneda base
+  con valor 1 (ARS en `Divisas` desde 16/11/2001, USD en `DivisasUSD`). xe.com ya no publica RUB, IRR, CUP, KPW, BYN, CUC ni SYP en su
   historia: no borrar esas filas de `Divisas` (son la única copia). Los
   cambios de base van como scripts numerados en `sql\` (SQL-003).
 
