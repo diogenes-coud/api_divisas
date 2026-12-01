@@ -52,7 +52,9 @@ con una excepción registrada en el lock.
   `ON UPDATE CASCADE`: los nombres se cambian en la maestra, nunca en `Divisas`. Cada
   fila guarda además `DivisasMasterId` (obligatorio) y las mismas columnas que
   `DivisasBlue` (`TipoCotizacion`, `MonedaReferencia` USD hasta 15/11/2001 y ARS desde
-  16/11/2001, `UnidadReferencia`, `CodigoMoneda`). Los
+  16/11/2001, `UnidadReferencia`, `CodigoMoneda`). La vista `dbo.DivisasUSD` da los
+  mismos valores en USD. xe.com ya no publica RUB, IRR, CUP, KPW, BYN, CUC ni SYP en su
+  historia: no borrar esas filas de `Divisas` (son la única copia). Los
   cambios de base van como scripts numerados en `sql\` (SQL-003).
 
 - **100 % portable** (2026-11-30): todo corre con el Python de `python\` (se arma con

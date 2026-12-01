@@ -3,6 +3,22 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.6.0] - 2026-11-30
+
+### Agregado
+- Vista `dbo.DivisasUSD`: las cotizaciones de `dbo.Divisas` en dólares por unidad, con
+  las mismas columnas. Desde el 16/11/2001 divide por el USD del mismo día; antes ya
+  estaban en USD. Incluye el peso argentino (1 / USD) desde el 16/11/2001. Scripts `sql`
+  07 (creación) y 08 (reversión).
+
+### Datos
+- Comparada contra xe.com consultado con base USD en 14 fechas entre 1996 y 2026
+  (2.079 cotizaciones): diferencia relativa máxima 3e-16 (límite del cálculo en FLOAT).
+- xe.com ya no muestra en sus tablas históricas RUB, IRR, CUP, KPW, BYN, CUC ni SYP
+  (ni con base ARS ni USD). `dbo.Divisas` las tiene porque se cargaron cuando se
+  publicaban: es la única copia y no hay que borrarlas.
+- LUNA queda en 0 en 329 días de 2022-2023 (en ARS eran 326): ver 1.5.0.
+
 ## [1.5.0] - 2026-11-30
 
 ### Agregado
