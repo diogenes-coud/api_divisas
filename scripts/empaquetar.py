@@ -34,7 +34,7 @@ FILES = [
     "P6_tarea_programada.bat",
     "P7_empaquetar.bat",
 ]
-DIRS = ["src", "scripts", "python"]
+DIRS = ["src", "scripts", "sql", "python"]
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo")
 
 

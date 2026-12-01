@@ -13,6 +13,9 @@ git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
 ### Cambiado
 - Cada INSERT guarda el `DivisasMasterId` de la serie.
+- El script 02 (reversión de la maestra) se detiene sin cambiar nada si otra tabla
+  depende de la maestra, e indica el orden: 04, después lo de api_blue y recién el 02.
+- El paquete de P7 incluye `sql\`.
 
 ### Datos
 - Las 1.693.288 filas existentes recibieron su id por (Fuente, Simbolo); sin cambios en
