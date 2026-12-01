@@ -3,6 +3,12 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.9.1] - 2026-12-01
+
+Es la versión de la tabla `dbo.DivisasUSD` (los cambios de abajo, anotados como 1.9.0).
+El tag `v1.9.0` quedó por error apuntando al mismo commit que `v1.8.0` y no se mueve
+(regla del proyecto): para DivisasUSD usar `v1.9.1`.
+
 ## [1.9.0] - 2026-12-01
 
 ### Agregado

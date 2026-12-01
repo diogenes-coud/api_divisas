@@ -4,7 +4,7 @@
 
 [project]
 name = "api_divisas"
-version = "1.9.0"
+version = "1.9.1"
 description = "Carga diaria de cotizaciones de xe.com en GJO_CCO.dbo.Divisas (SQL Server)"
 requires-python = ">=3.13,<3.14"
 
