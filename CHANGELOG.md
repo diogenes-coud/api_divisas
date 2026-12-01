@@ -3,6 +3,21 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.8.0] - 2026-12-01
+
+### Agregado
+- Serie XE / ARS "Peso argentino" en `dbo.DivisasMaster` (id 311), desde el 16/11/2001,
+  con su evento ALTA. La vista `dbo.DivisasUSD` le asigna ese id y nombre (antes ARS
+  tenía `DivisasMasterId` NULL). Scripts `sql` 09 (creación) y 10 (reversión).
+
+### Cambiado
+- El programa mantiene al día la serie ARS con la tabla de xe.com (fecha y nombre),
+  aunque no la inserte en `dbo.Divisas` por ser la moneda base: así no se da de baja.
+
+### Notas
+- Las tablas de xe.com con base USD (hasta el 15/11/2001) no incluyen ARS: no falta
+  ningún dato de ARS antes de esa fecha.
+
 ## [1.7.0] - 2026-12-01
 
 ### Corregido

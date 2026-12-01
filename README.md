@@ -94,7 +94,7 @@ DivisasEvent.sql`; reversión en `- 02`):
   La precisión es `decimal(38,26)` (DivisasBlue usa 22,10) por VEF, ZWD y criptomonedas.
 - **Vista `dbo.DivisasUSD`** (script `- 07`; reversión `- 08`): las mismas cotizaciones en
   dólares por unidad (valor en ARS / USD del día; hasta el 15/11/2001 ya están en USD),
-  más el peso argentino (`ARS` = 1 / USD) desde el 16/11/2001. Verificada contra xe.com
+  más el peso argentino (`ARS` = 1 / USD, serie XE / ARS de la maestra) desde el 16/11/2001. Verificada contra xe.com
   con base USD: coincide hasta ~1e-16.
 - xe.com ya no muestra en sus tablas históricas RUB, IRR, CUP, KPW, BYN, CUC ni SYP:
   `dbo.Divisas` es la única copia de esas cotizaciones. No borrarlas.

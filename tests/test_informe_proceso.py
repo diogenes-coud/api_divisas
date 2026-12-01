@@ -252,3 +252,26 @@ def test_solo_huecos_sin_dias_nuevos(monkeypatch):
         dias_extra=[hueco],
     )
     assert pedidas == [hueco] and stats.processed_days == 1
+
+
+def test_la_moneda_base_mantiene_su_serie_en_la_maestra(monkeypatch):
+    from src.app.database.maestro import MaestroDivisas, Serie
+
+    dia = date(2026, 11, 30)
+    ars = Serie("ARS", "Peso argentino", date(2001, 11, 16), None, date(2026, 11, 29), id=311)
+    eur = Serie("EUR", "EUR", date(2000, 1, 1), None, date(2026, 11, 29), id=2)
+    maestro = MaestroDivisas(series={"ARS": ars, "EUR": eur})
+    filas = [_fila("EUR"), XeRow("ARS", "Peso argentino", "1", "1")]
+    _fetch_falso(monkeypatch, {dia: filas})
+    _CursorFalso.ejecutados.clear()
+    stats = job.load_divisas_range(
+        _ConexionFalsa(),
+        dia,
+        dia,
+        retries_per_day=1,
+        sleep_between_dates_seconds=0,
+        maestro=maestro,
+    )
+    assert maestro.series["ARS"].ultima_fecha == dia  # no se dará de baja
+    assert stats.skipped_rows == 1  # ARS no se inserta en Divisas
+    assert not any(p[2] == "ARS" for _s, p in _CursorFalso.ejecutados if len(p) > 3)

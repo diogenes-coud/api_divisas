@@ -165,6 +165,12 @@ def load_divisas_range(
                 skip_reason = _motivo_dato_invalido(symbol, row.name, rate)
                 dato_invalido = skip_reason is not None
 
+            if symbol == "ARS" and maestro and base_currency == "ARS":
+                # La moneda base no se guarda en dbo.Divisas (vale 1), pero su serie de la
+                # maestra (usada por la vista DivisasUSD) se mantiene al día: si no, a los
+                # 30 días se daría de baja.
+                maestro.nombre_para(symbol, row.name, current_date)
+
             if skip_reason is not None:
                 salteadas += 1
                 detalle = linea_detalle(
