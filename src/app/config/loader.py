@@ -21,6 +21,13 @@ class RuntimeConfig:
     auto_desde_ultima_fecha_db: bool
     xe_url: str
     revisar_huecos_dias: int = 60
+    # Horas (0-23) en que una corrida de la tarea con errores avisa al celular: la del
+    # último intento de cada franja. Vacío = sin avisos.
+    aviso_horas: frozenset[int] = frozenset({6, 23})
+    # Canales de app_notification por los que sale cada aviso.
+    aviso_canales: tuple[str, ...] = ("Telegram", "WhatsApp")
+    # Carpeta de app_notification (proyecto común que manda los avisos).
+    app_notification: Path = Path("..") / "app_notification"
 
 
 def _to_bool(raw: str | None, default: bool) -> bool:
@@ -46,6 +53,43 @@ def _parse_date(raw: str | None) -> date | None:
         except ValueError:
             continue
     raise ValueError(f"Fecha inválida '{value}'. Usá dd/mm/yyyy o yyyy-mm-dd")
+
+
+def _parse_horas(raw: str) -> frozenset[int]:
+    """'6,23' -> {6, 23}. Vacío o 'no' = sin horas. Lanza ValueError si hay un valor inválido."""
+    texto = raw.strip().lower()
+    if texto in {"", "no", "off", "false"}:
+        return frozenset()
+    horas: set[int] = set()
+    for parte in texto.split(","):
+        parte = parte.strip()
+        if not parte.isdigit() or not 0 <= int(parte) <= 23:
+            raise ValueError(f"AVISO_HORAS: '{parte}' no es una hora de 0 a 23")
+        horas.add(int(parte))
+    return frozenset(horas)
+
+
+CANALES_VALIDOS = ("Telegram", "WhatsApp", "WhatsAppDesktop")
+
+
+def _parse_canales(raw: str) -> tuple[str, ...]:
+    """'telegram, WhatsApp' -> ('Telegram', 'WhatsApp'). Lanza ValueError si hay uno desconocido."""
+    por_nombre = {canal.lower(): canal for canal in CANALES_VALIDOS}
+    canales: list[str] = []
+    for parte in raw.split(","):
+        parte = parte.strip()
+        if not parte:
+            continue
+        canal = por_nombre.get(parte.lower())
+        if canal is None:
+            raise ValueError(
+                f"AVISO_CANALES: '{parte}' no es un canal ({', '.join(CANALES_VALIDOS)})"
+            )
+        if canal not in canales:
+            canales.append(canal)
+    if not canales:
+        raise ValueError("AVISO_CANALES: no indica ningún canal (para no avisar: AVISO_HORAS=no)")
+    return tuple(canales)
 
 
 def _normalize_token(raw: str | None) -> str:
@@ -124,6 +168,14 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
     if faltan:
         raise ValueError(f"XE_URL debe incluir los marcadores {' y '.join(faltan)}")
 
+    aviso_horas = _parse_horas(data.get("AVISO_HORAS", "6,23"))
+    aviso_canales = _parse_canales(data.get("AVISO_CANALES", "Telegram,WhatsApp"))
+    # Relativa a la carpeta de config.txt (la del proyecto): funciona igual desde la
+    # tarea programada, que corre con la ruta real y no con la unidad E: de subst.
+    app_notification = Path(data.get("APP_NOTIFICATION", "").strip('"') or r"..\app_notification")
+    if not app_notification.is_absolute():
+        app_notification = (config_path.parent / app_notification).resolve()
+
     return RuntimeConfig(
         fecha_inicial=fecha_inicial,
         fecha_final=fecha_final,
@@ -137,4 +189,7 @@ def load_runtime_config(path: str | Path) -> RuntimeConfig:
         auto_desde_ultima_fecha_db=_to_bool(data.get("AUTO_DESDE_ULTIMA_FECHA_DB"), True),
         xe_url=xe_url,
         revisar_huecos_dias=revisar_huecos_dias,
+        aviso_horas=aviso_horas,
+        aviso_canales=aviso_canales,
+        app_notification=app_notification,
     )

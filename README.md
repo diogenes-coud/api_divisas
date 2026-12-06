@@ -27,6 +27,9 @@ Carga histórica de cotizaciones desde XE (xe.com) hacia SQL Server
   `credenciales\`, `python\`, `dist\`, logs y certificados (`*.pem`, `*.key`) están en
   `.gitignore`.
 - El log no registra la clave (solo el servidor, la base y el usuario).
+- api_divisas no guarda el token de Telegram ni la sesión de WhatsApp: los avisos los
+  manda `app_notification`, que los tiene en su propia carpeta. Los mensajes llevan el
+  nombre de la PC y el texto de los errores, nunca credenciales.
 - Los datos se insertan con parámetros (`?`), nunca armando el SQL con texto. Antes de
   insertar se valida que la cotización sea numérica y entre en `decimal(38,26)` y el largo
   de `Simbolo` (10) y `Divisa` (50); si no, la fila se saltea con un aviso `[WARNING]`.
@@ -140,6 +143,7 @@ SELECT TOP (50) * FROM GJO_CCO.dbo.DivisasEvent ORDER BY Fecha DESC, DivisasEven
 - `src/app/services/xe_service.py`: descarga y parseo de tabla XE.
 - `src/app/jobs/load_divisas_job.py`: job ETL por rango de fechas.
 - `src/app/utils/logger.py`: log en `logs\divisas.log`.
+- `src/app/utils/avisos.py`: avisos al celular con `app_notification`.
 - `scripts/`: armado del Python portable, credencial, empaquetado y tarea programada.
 
 ## Conexión a SQL Server
@@ -163,6 +167,11 @@ Variables de entorno opcionales (tienen prioridad): `DB_SERVER`, `DB_DATABASE`
 - `AUTO_DESDE_ULTIMA_FECHA_DB` (default `true`)
 - `REVISAR_HUECOS_DIAS` (default `60`; `0` = no revisar)
 - `XE_URL` (plantilla de URL de la tabla de XE, con `{base}` y `{fecha}`; si falta se usa la de XE en español)
+- `AVISO_HORAS=6,23`: horas en que la tarea avisa al celular si sigue con errores
+  (`no` = sin avisos). Ver «Avisos al celular».
+- `AVISO_CANALES=Telegram,WhatsApp`: canales de app_notification por los que sale cada
+  aviso (`Telegram`, `WhatsApp`, `WhatsAppDesktop`).
+- `APP_NOTIFICATION=..\app_notification`: carpeta del proyecto que manda los avisos.
 
 Si `FECHA_INICIAL=base_datos` y `AUTO_DESDE_ULTIMA_FECHA_DB=true`, arranca desde el día
 siguiente a `MAX(Fecha)` de `GJO_CCO.dbo.Divisas`. Si `FECHA_FINAL=ayer`, termina en ayer.
@@ -198,6 +207,7 @@ Parámetros:
 - `--from` (`ARS` o `USD`, opcional)
 - `--reintentos` (default `3`)
 - `--probar-conexion`: solo prueba la conexión y termina (lo usa P2)
+- `--probar-aviso`: manda un mensaje de prueba con app_notification y termina
 - `--saltar-si-ok`: termina sin hacer nada si ya hubo una corrida exitosa hasta ayer (lo usa la tarea)
 
 Códigos de salida: `0` OK, `1` alguna fecha o insert con error (se reintenta), `2` error general.
@@ -240,6 +250,28 @@ En pantalla (P3) y en `logs\divisas.log`, una tabla con una fila por día. Ejemp
   (red, HTTP), no se busca otra fecha: el día queda fallido y se reintenta.
 - En pantalla los errores salen en una línea (con "(ver log)" si hay detalle técnico);
   el traceback queda solo en el archivo.
+
+## Avisos al celular
+
+Cuando la carga sigue fallando (xe.com bloquea o cambió, no hay conexión a SQL Server,
+la base rechaza filas) llega un mensaje por Telegram y por WhatsApp para intervenir
+(`AVISO_CANALES`). El envío lo hace el proyecto común **app_notification** (carpeta
+hermana `..\app_notification`, configurable con `APP_NOTIFICATION`), igual que en
+api_blue.
+
+- **Configurar:** una sola vez, en app_notification: `P1_configurar.bat` (Telegram) y
+  `P4_vincular_whatsapp_web.bat` (WhatsApp). Después, `main.py --probar-aviso` manda un
+  mensaje de prueba desde api_divisas por los canales de `AVISO_CANALES`.
+- **Cuándo:** solo en la tarea programada (`--saltar-si-ok`) y solo si la corrida
+  empieza en una hora de `AVISO_HORAS` (06 y 23: el último intento de cada franja) y
+  termina con código 1 o 2. Es un mensaje por franja, no uno por hora. Las cargas
+  manuales (P3) no avisan.
+- **Qué dice:** qué falló y por qué: cada día de xe.com que falló (tabla y motivo), la
+  conexión a SQL Server (con qué revisar) o las filas rechazadas por la base.
+- Si el aviso no sale por algún canal (falta app_notification, el bot o la vinculación
+  de WhatsApp, sin internet, sesión vencida) queda un `AVISO` en el log con los canales
+  por los que sí salió y el motivo de cada falla; el código de salida de la carga no
+  cambia.
 
 ## Desarrollo
 

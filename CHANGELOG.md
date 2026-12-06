@@ -3,6 +3,18 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.11.0] - 2026-12-06
+
+### Agregado
+- Avisos al celular por **Telegram y WhatsApp**, como en api_blue: si la tarea
+  programada sigue con errores en el último intento de una franja (`AVISO_HORAS`, por
+  defecto 06 y 23), manda un mensaje con lo que falló (cada día de xe.com con su tabla y
+  motivo, la conexión a SQL Server o las filas rechazadas). El envío lo hace el proyecto
+  común **app_notification** (`APP_NOTIFICATION`, por defecto `..\app_notification`) por
+  los canales de `AVISO_CANALES` (por defecto `Telegram,WhatsApp`).
+- `main.py --probar-aviso`: manda un mensaje de prueba.
+- El log dice por qué canales salió el aviso y, si alguno falló, el motivo.
+
 ## [1.10.1] - 2026-12-01
 
 ### Corregido

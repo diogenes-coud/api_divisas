@@ -19,6 +19,16 @@ REVISAR_HUECOS_DIAS=60
 # Si se borra esta línea se usa el mismo valor por defecto del código.
 XE_URL=https://www.xe.com/es/currencytables/?from={base}&date={fecha}#table-section
 
+# Avisos al celular con el proyecto comun app_notification (Telegram y WhatsApp
+# se configuran alla: P1_configurar.bat y P4_vincular_whatsapp_web.bat). Si la
+# tarea programada sigue con errores en estas horas (el ultimo intento de cada
+# franja), manda un solo mensaje. AVISO_HORAS=no desactiva los avisos.
+AVISO_HORAS=6,23
+# Canales del aviso, separados por coma: Telegram, WhatsApp, WhatsAppDesktop.
+AVISO_CANALES=Telegram,WhatsApp
+# Carpeta de app_notification (relativa a esta carpeta o absoluta).
+APP_NOTIFICATION=..\app_notification
+
 # Servidores candidatos (se usa el primero disponible)
 sqlserver: "CCODB-BI.ond.com.ar", true
 sqlserver: "159.138.115.230", false

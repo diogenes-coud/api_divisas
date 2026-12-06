@@ -21,6 +21,10 @@ Pasos:
   2. Ejecutar P2_configurar.bat: pide el usuario y la clave de SQL Server, los
      guarda cifrados en credenciales\ (solo sirven para ese usuario de Windows en
      esa PC) y prueba la conexión.
+  2b. (Opcional) Avisos al celular: copiar también la carpeta app_notification
+     al lado de api_divisas y ejecutar su P1_configurar.bat (Telegram) y su
+     P4_vincular_whatsapp_web.bat (WhatsApp). Sin ella, la carga funciona igual
+     pero no avisa. Los canales se eligen con AVISO_CANALES en config.txt.
   3. Ejecutar "P6_tarea_programada.bat registrar" para la carga automática
      (cada hora de 02:03 a 06:03 y de 18:03 a 23:03). Ver el estado con
      P6_tarea_programada.bat. La tarea corre con la sesión de Windows iniciada.

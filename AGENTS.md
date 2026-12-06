@@ -74,6 +74,14 @@ con una excepción registrada en el lock.
   oficial.
 - **Tarea programada en modo Interactive** (no S4U): necesita la sesión iniciada para
   descifrar la credencial DPAPI y la VPN encendida.
+- **Avisos al celular** (2026-12-06, igual que api_blue): solo en la tarea
+  (`--saltar-si-ok`) y en las horas `AVISO_HORAS` de `config.txt` (06 y 23, último
+  intento de cada franja), un mensaje si el código de salida no es 0. Si se cambia el
+  horario de la tarea (`scripts\programar_tarea.ps1`), ajustar `AVISO_HORAS`. El envío lo
+  hace el proyecto común **app_notification** (`APP_NOTIFICATION`, por defecto
+  `..\app_notification`) por los canales de `AVISO_CANALES` (por defecto Telegram y
+  WhatsApp): api_divisas no guarda tokens ni sesiones; solo decide cuándo avisar, qué
+  decir y por qué canales.
 - **Códigos de salida de `main.py`:** 0 OK, 1 alguna fecha o insert con error (se
   reintenta; no escribe `logs\ultima_ejecucion_ok.txt`), 2 error general.
 - **Commits y push** los hace el agente en `main`, verificando que no entren

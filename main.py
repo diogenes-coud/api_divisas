@@ -4,13 +4,13 @@ import argparse
 import logging
 import os
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import mssql_python
 
 from src.app.config.env import bootstrap_db_environment, read_db_settings_from_env
-from src.app.config.loader import load_runtime_config
+from src.app.config.loader import RuntimeConfig, load_runtime_config
 from src.app.database.db import (
     connect,
     describir_error_sql,
@@ -27,6 +27,13 @@ from src.app.jobs.load_divisas_job import (
     LoadStats,
     _informar_eventos,
     load_divisas_range,
+)
+from src.app.utils.avisos import (
+    AvisoError,
+    InformeAviso,
+    armar_mensaje,
+    enviar_aviso,
+    es_hora_de_avisar,
 )
 from src.app.utils.dates import parse_ddmmyyyy
 from src.app.utils.informe import fmt_fecha
@@ -74,6 +81,11 @@ def parse_args() -> argparse.Namespace:
             "fecha final (uso: tarea programada)"
         ),
     )
+    parser.add_argument(
+        "--probar-aviso",
+        action="store_true",
+        help="Solo manda un mensaje de prueba con app_notification y termina",
+    )
     return parser.parse_args()
 
 
@@ -112,6 +124,33 @@ def _errores_de_insert() -> list[dict[str, str]]:
     ]
 
 
+# ============================================================
+# AVISOS AL CELULAR (app_notification: Telegram y WhatsApp)
+#
+# Solo en la tarea programada (--saltar-si-ok) y solo en el
+# último intento de cada franja (AVISO_HORAS): un mensaje por
+# franja, no uno por hora. Un aviso que no se puede mandar no
+# cambia el código de salida de la carga.
+# ============================================================
+
+
+def _avisar(runtime_cfg: RuntimeConfig, logger: logging.Logger, texto: str) -> bool:
+    try:
+        enviados = enviar_aviso(runtime_cfg.app_notification, texto, runtime_cfg.aviso_canales)
+    except AvisoError as exc:
+        logger.warning(f"Aviso al celular con problemas: {exc}")
+        return False
+    canales = ", ".join(enviados or runtime_cfg.aviso_canales)
+    logger.info(f"Aviso enviado al celular por {canales} (app_notification)")
+    return True
+
+
+def _probar_aviso(runtime_cfg: RuntimeConfig, logger: logging.Logger) -> int:
+    ahora = datetime.now()
+    texto = f"✅ Prueba de aviso ({ahora:%d/%m/%Y %H:%M}). Los avisos funcionan."
+    return 0 if _avisar(runtime_cfg, logger, texto) else 2
+
+
 def main() -> int:
     args = parse_args()
     base_dir = BASE_DIR
@@ -122,6 +161,35 @@ def main() -> int:
 
     runtime_cfg = load_runtime_config(config_path)
 
+    if args.probar_aviso:
+        return _probar_aviso(runtime_cfg, logger)
+
+    # La hora se toma al empezar: la corrida de las 23:03 puede terminar 23:1x.
+    inicio = datetime.now()
+    avisar = args.saltar_si_ok and es_hora_de_avisar(inicio, runtime_cfg.aviso_horas)
+    informe = InformeAviso()
+
+    try:
+        codigo = _cargar(args, base_dir, runtime_cfg, logger, informe)
+    except Exception as exc:
+        if avisar:
+            informe.problemas.append(f"Error general: {describir_error_sql(exc)}")
+            _avisar(runtime_cfg, logger, armar_mensaje(2, informe, inicio))
+        raise
+
+    if avisar and codigo != 0:
+        _avisar(runtime_cfg, logger, armar_mensaje(codigo, informe, inicio))
+    return codigo
+
+
+def _cargar(
+    args: argparse.Namespace,
+    base_dir: Path,
+    runtime_cfg: RuntimeConfig,
+    logger: logging.Logger,
+    informe: InformeAviso,
+) -> int:
+    """La carga completa: conexión, maestra, tablas y resumen. Devuelve el código de salida."""
     if args.saltar_si_ok and not (args.fecha_inicial or args.fecha_final):
         fecha_objetivo = runtime_cfg.fecha_final or (date.today() - timedelta(days=1))
         if _leer_marca_ok(base_dir) == fecha_objetivo.isoformat():
@@ -139,6 +207,7 @@ def main() -> int:
     except mssql_python.Error as exc:
         logger.error(f"No se pudo conectar a SQL Server: {describir_error_sql(exc)}")
         logger.error(f"Qué revisar: {pista_conexion(exc)}")
+        informe.problemas.append(f"SQL Server: {describir_error_sql(exc)} ({pista_conexion(exc)})")
         return 2
 
     if args.probar_conexion:
@@ -201,6 +270,14 @@ def main() -> int:
         logger.error(f"... y {len(errores_insert) - 20} inserts rechazados más")
 
     hay_errores = bool(errores_insert) or any(st.failed_days for _d, st in resultados)
+    for destino, stats in resultados:
+        for dia, motivo in zip(stats.failed_dates, stats.motivos_fallas, strict=False):
+            informe.problemas.append(f"{destino.tabla} {fmt_fecha(dia)}: {motivo}")
+    if errores_insert:
+        informe.problemas.append(
+            f"SQL Server rechazó {len(errores_insert)} filas; la primera: "
+            f"{describir_error_sql(errores_insert[0]['detail'])}"
+        )
     if resultados:
         _resumen(logger, resultados, len(errores_insert), hay_errores, maestro)
     if hay_errores:

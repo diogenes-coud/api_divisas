@@ -32,6 +32,8 @@ class LoadStats:
     existing_rows: int = 0
     rejected_rows: int = 0
     failed_dates: tuple[date, ...] = ()
+    # Motivo de cada día que falló (para el aviso al celular), en el orden de failed_dates.
+    motivos_fallas: tuple[str, ...] = ()
 
 
 logger = logging.getLogger(__name__)
@@ -191,6 +193,7 @@ def load_divisas_range(
     skipped_rows = 0
     rejected_rows = 0
     failed_dates: list[date] = []
+    motivos_fallas: list[str] = []
 
     logger.info(encabezado_dias())
     # dias_extra: días faltantes anteriores al rango (huecos de corridas previas).
@@ -213,6 +216,7 @@ def load_divisas_range(
 
         if day_rows is None:
             failed_dates.append(current_date)
+            motivos_fallas.append(error)
             logger.error(linea_detalle(current_date, "FALLÓ", error))
             continue
 
@@ -334,6 +338,7 @@ def load_divisas_range(
         existing_rows=existing_rows,
         rejected_rows=rejected_rows,
         failed_dates=tuple(failed_dates),
+        motivos_fallas=tuple(motivos_fallas),
     )
 
 
