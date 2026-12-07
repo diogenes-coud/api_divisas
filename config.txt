@@ -24,7 +24,8 @@ XE_URL=https://www.xe.com/es/currencytables/?from={base}&date={fecha}#table-sect
 # tarea programada sigue con errores en estas horas (el ultimo intento de cada
 # franja), manda un solo mensaje. AVISO_HORAS=no desactiva los avisos.
 AVISO_HORAS=6,23
-# Canales del aviso, separados por coma: Telegram, WhatsApp, WhatsAppDesktop.
+# Canales del aviso, separados por coma: Telegram, WhatsApp, WhatsAppDesktop, Email
+# (Email: correo de Gmail, se configura alla con P8_configurar_email.bat).
 AVISO_CANALES=Telegram,WhatsApp
 # Carpeta de app_notification (relativa a esta carpeta o absoluta).
 APP_NOTIFICATION=..\app_notification

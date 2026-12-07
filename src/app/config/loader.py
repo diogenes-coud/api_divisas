@@ -69,7 +69,7 @@ def _parse_horas(raw: str) -> frozenset[int]:
     return frozenset(horas)
 
 
-CANALES_VALIDOS = ("Telegram", "WhatsApp", "WhatsAppDesktop")
+CANALES_VALIDOS = ("Telegram", "WhatsApp", "WhatsAppDesktop", "Email")
 
 
 def _parse_canales(raw: str) -> tuple[str, ...]:

@@ -3,6 +3,13 @@
 Versiones con [SemVer](https://semver.org/lang/es/) (`MAYOR.MENOR.PARCHE`), marcadas en
 git con el tag `vX.Y.Z`. La versión vigente está en `pyproject.toml`.
 
+## [1.12.0] - 2026-12-07
+
+### Agregado
+- `AVISO_CANALES` acepta `Email`: el aviso sale también por correo con el canal nuevo de
+  app_notification 1.8.0 (se configura allá con `P8_configurar_email.bat`). Los canales
+  por defecto no cambian (`Telegram,WhatsApp`).
+
 ## [1.11.0] - 2026-12-06
 
 ### Agregado

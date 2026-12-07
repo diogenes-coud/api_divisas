@@ -69,6 +69,11 @@ def test_aviso_canales_configurados(tmp_path):
     assert cfg.aviso_canales == ("WhatsApp", "Telegram")
 
 
+def test_aviso_canal_email(tmp_path):
+    cfg = load_runtime_config(_config(tmp_path, "AVISO_CANALES=Telegram,email\n"))
+    assert cfg.aviso_canales == ("Telegram", "Email")
+
+
 @pytest.mark.parametrize("valor", ["", "Correo", "Telegram,SMS"])
 def test_aviso_canales_invalidos(tmp_path, valor):
     with pytest.raises(ValueError, match="AVISO_CANALES"):

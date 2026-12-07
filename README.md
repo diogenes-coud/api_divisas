@@ -27,9 +27,9 @@ Carga histórica de cotizaciones desde XE (xe.com) hacia SQL Server
   `credenciales\`, `python\`, `dist\`, logs y certificados (`*.pem`, `*.key`) están en
   `.gitignore`.
 - El log no registra la clave (solo el servidor, la base y el usuario).
-- api_divisas no guarda el token de Telegram ni la sesión de WhatsApp: los avisos los
-  manda `app_notification`, que los tiene en su propia carpeta. Los mensajes llevan el
-  nombre de la PC y el texto de los errores, nunca credenciales.
+- api_divisas no guarda el token de Telegram, la sesión de WhatsApp ni la cuenta de
+  correo: los avisos los manda `app_notification`, que los tiene en su propia carpeta. Los
+  mensajes llevan el nombre de la PC y el texto de los errores, nunca credenciales.
 - Los datos se insertan con parámetros (`?`), nunca armando el SQL con texto. Antes de
   insertar se valida que la cotización sea numérica y entre en `decimal(38,26)` y el largo
   de `Simbolo` (10) y `Divisa` (50); si no, la fila se saltea con un aviso `[WARNING]`.
@@ -170,7 +170,7 @@ Variables de entorno opcionales (tienen prioridad): `DB_SERVER`, `DB_DATABASE`
 - `AVISO_HORAS=6,23`: horas en que la tarea avisa al celular si sigue con errores
   (`no` = sin avisos). Ver «Avisos al celular».
 - `AVISO_CANALES=Telegram,WhatsApp`: canales de app_notification por los que sale cada
-  aviso (`Telegram`, `WhatsApp`, `WhatsAppDesktop`).
+  aviso (`Telegram`, `WhatsApp`, `WhatsAppDesktop`, `Email`).
 - `APP_NOTIFICATION=..\app_notification`: carpeta del proyecto que manda los avisos.
 
 Si `FECHA_INICIAL=base_datos` y `AUTO_DESDE_ULTIMA_FECHA_DB=true`, arranca desde el día
@@ -260,8 +260,9 @@ hermana `..\app_notification`, configurable con `APP_NOTIFICATION`), igual que e
 api_blue.
 
 - **Configurar:** una sola vez, en app_notification: `P1_configurar.bat` (Telegram) y
-  `P4_vincular_whatsapp_web.bat` (WhatsApp). Después, `main.py --probar-aviso` manda un
-  mensaje de prueba desde api_divisas por los canales de `AVISO_CANALES`.
+  `P4_vincular_whatsapp_web.bat` (WhatsApp); para correo, `P8_configurar_email.bat` y
+  `Email` en `AVISO_CANALES`. Después, `main.py --probar-aviso` manda un mensaje de prueba
+  desde api_divisas por los canales de `AVISO_CANALES`.
 - **Cuándo:** solo en la tarea programada (`--saltar-si-ok`) y solo si la corrida
   empieza en una hora de `AVISO_HORAS` (06 y 23: el último intento de cada franja) y
   termina con código 1 o 2. Es un mensaje por franja, no uno por hora. Las cargas

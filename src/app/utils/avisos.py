@@ -6,7 +6,8 @@ un solo mensaje con lo que falló (días de xe.com, conexión a SQL Server, inse
 
 El envío lo hace app_notification (otro proyecto, común a todos) por los canales de
 AVISO_CANALES (por defecto Telegram y WhatsApp): api_divisas solo decide cuándo avisar
-y qué decir. El token del bot y la sesión de WhatsApp viven allá, no acá.
+y qué decir. El token del bot, la sesión de WhatsApp y la cuenta de correo viven
+allá, no acá.
 (Mismo esquema que api_blue 1.6.0.)
 """
 
